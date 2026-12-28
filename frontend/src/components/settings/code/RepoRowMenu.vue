@@ -57,7 +57,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-export type RepoRowMenuId = 'edit-branches' | 'toggle-status' | 'remove'
+export type RepoRowMenuId = 'edit-branches' | 'edit-reviewers' | 'toggle-status' | 'remove'
 
 interface MenuItem {
   id: RepoRowMenuId
@@ -79,6 +79,7 @@ const emit = defineEmits<{
 
 const items = computed<MenuItem[]>(() => [
   { id: 'edit-branches', icon: 'mdi-pencil-outline', label: 'Edit branches' },
+  { id: 'edit-reviewers', icon: 'mdi-account-check-outline', label: 'Reviewers' },
   {
     id: 'toggle-status',
     icon: props.status === 'active' ? 'mdi-eye-off-outline' : 'mdi-eye-outline',

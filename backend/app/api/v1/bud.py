@@ -62,6 +62,7 @@ from app.repositories.bud_timeline import BUDTimelineRepository
 from app.repositories.bug import BugRepository
 from app.repositories.feature_learning import FeatureLearningRepository
 from app.repositories.organization import OrganizationRepository
+from app.repositories.pr_review_run import PRReviewRunRepository
 from app.repositories.user import UserRepository
 from app.schemas.bud import (
     BUDAgentTaskRead,
@@ -721,19 +722,18 @@ async def update_bud(
         new_status = update_data["status"]
 
         # Manual code_review → testing:
-        # If every impacted repo has a merged PR, this is the same as the
+        # If every impacted repo has an approved, merged PR, this is the same as the
         # webhook-driven auto-transition — no bypass, no reason needed.
         # Only require a reason when the user is genuinely bypassing the
-        # PR-merge gate (e.g. docs-only changes, manual merges).
+        # approve-and-merge gate (e.g. docs-only changes, manual merges).
         if old_status == BUDStatus.CODE_REVIEW and new_status == BUDStatus.TESTING:
-            from app.services.bud_code_review_status import get_pr_status_summary
-
-            repo_statuses = await get_pr_status_summary(db, current_user.org_id, bud)
-            all_merged = bool(repo_statuses) and all(
-                r["pr_state"] == "merged" for r in repo_statuses
+            from app.services.bud_code_review_status import (
+                get_pr_status_summary,
+                ready_for_testing,
             )
 
-            if not all_merged:
+            repo_statuses = await get_pr_status_summary(db, current_user.org_id, bud)
+            if not ready_for_testing(repo_statuses):
                 reason = body.status_override_reason
                 if not reason or not reason.strip():
                     raise HTTPException(
@@ -1384,8 +1384,10 @@ async def regenerate_code_review(
 ) -> dict[str, Any]:
     """Re-run the code-review agent on a BUD that already has findings.
 
-    Clears the prior ``code_review_comments`` array (GitHub-side inline
-    comments are intentionally left alone), then spawns a fresh
+    Sets earlier automated reviews aside, so unchanged pull requests are read
+    again too, and clears the AI's entries from ``code_review_comments``
+    (people's comments stay, and so does everything on GitHub; the review writes
+    back what is still open). Then spawns a fresh
     ``code_review`` agent task. By default the new task carries the
     stored Claude CLI session id from ``bud_section_sessions`` so the
     runner invokes ``claude --resume`` — warm prompt cache, no repo
@@ -1420,8 +1422,9 @@ async def regenerate_code_review(
     # task that no worker will ever pick up. Lists are JSONB so a shallow
     # copy is enough — agents only ever replace the list, not mutate it.
     prior_comments = list(bud.code_review_comments or [])
-    cleared_comment_count = len(prior_comments)
-    bud.code_review_comments = []
+    bud.code_review_comments = [c for c in prior_comments if c.get("source") != "agent"]
+    cleared_comment_count = len(prior_comments) - len(bud.code_review_comments)
+    await PRReviewRunRepository(db, org_id=current_user.org_id).supersede_for_bud(bud_id)
 
     # Resume the prior CLI session unless the caller explicitly asked
     # for a clean slate. ``code_review`` shares ``BUD_AGENT_SECTIONS``

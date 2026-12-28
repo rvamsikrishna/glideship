@@ -581,6 +581,8 @@ class RepoInfo(BaseModel):
     repo_layer: str | None = Field(None, alias="repoLayer")
     tech_stack: str | None = Field(None, alias="techStack")
     db_flavor: str | None = Field(None, alias="dbFlavor")
+    primary_reviewer_id: str | None = Field(None, alias="primaryReviewerId")
+    secondary_reviewer_id: str | None = Field(None, alias="secondaryReviewerId")
 
     model_config = {"populate_by_name": True}
 

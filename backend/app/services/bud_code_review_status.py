@@ -26,8 +26,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bud import BUDDocument
 from app.models.bud_agent_task import AgentTaskStatus
-from app.models.pull_request import PRState, PullRequest
+from app.models.pull_request import PRReviewStatus, PRState, PullRequest
 from app.repositories.bud_agent_task import BUDAgentTaskRepository
+from app.repositories.pr_review_assignment import PRReviewAssignmentRepository
+from app.repositories.pr_review_run import PRReviewRunRepository
 from app.repositories.pull_request import PullRequestRepository
 from app.schemas.bud_code_review import (
     GENERIC_PARSE_FAILURE_MESSAGE,
@@ -35,6 +37,7 @@ from app.schemas.bud_code_review import (
     TASK_FAILED_MESSAGE,
     CodeReviewRunStatus,
 )
+from app.services.code_review.approval import NO_REVIEWER_KEY, approval_states
 
 # task_type used by ``create_agent_task_for_stage`` for the code-review
 # stage skill. Mirrors the value stored on ``BUDAgentTask.task_type``.
@@ -107,6 +110,8 @@ async def get_pr_status_summary(
         if not c.get("resolved"):
             unresolved_counts[repo_name] = unresolved_counts.get(repo_name, 0) + 1
 
+    shown = list(pr_by_repo_id.values())
+    reviews = await _review_fields(db, org_id, shown)
     result: list[dict[str, Any]] = []
     for ir in impacted_repos:
         repo_id = str(ir.get("repo_id", ""))
@@ -137,10 +142,59 @@ async def get_pr_status_summary(
                 "comment_count": unresolved,
                 "total_comment_count": total,
                 "resolved_comment_count": total - unresolved,
+                **(reviews[matched_pr.id] if matched_pr is not None else {}),
             }
         )
 
     return result
+
+
+def ready_for_testing(repo_statuses: list[dict[str, Any]]) -> bool:
+    """Whether every impacted repo's PR is merged, with the approval it needs."""
+    return bool(repo_statuses) and all(
+        row["pr_state"] == PRState.MERGED.value
+        and (row["approved"] or not row["approval_required"])
+        for row in repo_statuses
+    )
+
+
+async def _review_fields(
+    db: AsyncSession, org_id: uuid.UUID, prs: list[PullRequest]
+) -> dict[uuid.UUID, dict[str, Any]]:
+    """Who reviews each PR, how the automated review went, and whether it's approved."""
+    ids = [pr.id for pr in prs]
+    states = await approval_states(db, org_id, prs)
+    assignment_repo = PRReviewAssignmentRepository(db, org_id=org_id)
+    assignments = await assignment_repo.by_pr(ids)
+    runs = await PRReviewRunRepository(db, org_id=org_id).latest_by_pr(ids)
+    names = await assignment_repo.names(
+        {a.reviewer_id for a in assignments.values() if a.reviewer_id}
+        | {pr.approved_by_user_id for pr in prs if pr.approved_by_user_id}
+    )
+    fields: dict[uuid.UUID, dict[str, Any]] = {}
+    for pr in prs:
+        assignment = assignments.get(pr.id)
+        run = runs.get(pr.id)
+        fields[pr.id] = {
+            "approval_required": states[pr.id].required,
+            "approved": states[pr.id].approved,
+            "approved_by": names.get(pr.approved_by_user_id) if pr.approved_by_user_id else None,
+            "changes_requested": pr.review_status == PRReviewStatus.CHANGES_REQUESTED,
+            "reviewer_name": (
+                names.get(assignment.reviewer_id)
+                if assignment and assignment.reviewer_id
+                else None
+            ),
+            "reviewer_slot": assignment.slot if assignment else None,
+            "reviewer_reason": assignment.reason if assignment else None,
+            "no_reviewer_reason": (
+                (pr.metadata_ or {}).get(NO_REVIEWER_KEY) if assignment is None else None
+            ),
+            "ai_review": run.status if run else None,
+            "ai_findings": run.posted_count if run else 0,
+            "ai_error": run.error if run else None,
+        }
+    return fields
 
 
 async def get_last_run_status(

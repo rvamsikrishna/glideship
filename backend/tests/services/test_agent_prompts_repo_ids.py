@@ -57,11 +57,12 @@ def test_diff_sections_carry_repo_id_when_known() -> None:
             {"repo_path": "/repos/untracked", "repo_name": "untracked"},
         ],
         last_shas={},
-        pr_branches={"taskflow-api": "bud-007/tags"},
+        pr_branches={"taskflow-api": ("bud-007/tags", "develop")},
         repo_ids_by_path={"/repos/taskflow-api": str(API_ID)},
     )
     assert working_dir == "/repos/taskflow-api"
     assert f"  - repo_id: `{API_ID}`\n  - PR branch: `bud-007/tags`" in sections[0]
+    assert "git diff origin/develop...origin/bud-007/tags" in sections[0]
     # A repo that no longer resolves to a tracked row still gets its diff
     # section, just without an id line.
     assert "repo_id" not in sections[1]

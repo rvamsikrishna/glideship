@@ -192,7 +192,14 @@ async def handle_bud_agent_job(job_id: str, raw_payload: dict[str, Any]) -> None
     Loads the task from DB, dispatches to the appropriate prompt builder,
     runs the agent, then dispatches to the result handler.
     """
+    # Imported here: the subject builds on BudAgentSubject above.
+    from app.services.code_review.subject import CodeReviewSubject, is_code_review_task
+
     payload = BUDAgentTaskPayload(**raw_payload)
-    subject = BudAgentSubject(job_id, payload)
+    subject = (
+        CodeReviewSubject(job_id, payload)
+        if await is_code_review_task(payload)
+        else BudAgentSubject(job_id, payload)
+    )
     run = AgentRunRef(org_id=subject.org_id, run_id=subject.task_id)
     await execute_agent_run(job_id, run, subject)

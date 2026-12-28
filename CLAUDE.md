@@ -116,6 +116,7 @@ bud → design → development → testing → uat → prod → closed   (discar
 - `on_bud_closed()` in `services/bud_closure.py` is the single entry point for contributor-XP, BUD-shipped SP, learning metrics, and the post-close Learning Agent — called from both manual PATCH and auto-close.
 - Repo scans are NOT triggered on BUD close. They are owned by the PR-merge GitHub webhook (`api/v1/github_webhook.py` → `services/scan/pr_merge_update.py`), which gates on the repo's `main_branch`.
 - Linked-feature `in_progress → done` transitions run in `api/v1/bud.py` via `services/feature_lifecycle.transition_feature_for_bud` on every status change, independent of `on_bud_closed`.
+- Code review → testing needs every linked PR approved and merged, where its repo has reviewers (`bud_code_review_status.ready_for_testing`). AI review always runs first; see "Code review" in `AGENTS.md`.
 - Release detection has two paths: fast (`bud_id` on PR) and SHA-walk (release PRs without `bud_id`).
 
 ### Shared code

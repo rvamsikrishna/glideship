@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Code review workflow** — each repository can have a primary and a secondary reviewer (Settings → Code). Every pull request on a BUD gets an AI review first, with comments on GitHub, then the primary reviewer is asked, or the secondary when the primary is busy, away or wrote it. A BUD moves to testing once its pull requests are approved and merged, or with a recorded reason.
+- **Stronger AI review** — specialist reviewers read the change in a checkout of the pull request, other reviewers try to disprove each problem before it is posted, and every push is reviewed again against what was found before. The depth is a setting.
+- **Review insights** — review times and findings on the BUD, team totals on Learnings, bugs that may have got past review for someone to confirm, and each person's own progress, which only they and their manager can open.
+
 - **Backlash two-player game** — server-authoritative tactical matches with turn-timeout autoplay, animated captures, rematches, Slack and in-app challenges, live spectators, named watcher counts, and crowd encouragements.
 
 ## [0.1.0] - 2026-05-11

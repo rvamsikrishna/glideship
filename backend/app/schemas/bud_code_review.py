@@ -96,6 +96,20 @@ class CodeReviewRepoStatus(BaseModel):
     comment_count: int
     total_comment_count: int = 0
     resolved_comment_count: int = 0
+    # Whether merging needs a reviewer's approval of the merged commit, and has it.
+    approval_required: bool = False
+    approved: bool = False
+    approved_by: str | None = None
+    changes_requested: bool = False
+    reviewer_name: str | None = None
+    reviewer_slot: str | None = None
+    reviewer_reason: str | None = None
+    # Why nobody could be asked, when the repo has reviewers but none is free to.
+    no_reviewer_reason: str | None = None
+    # "running" | "completed" | "failed" | "superseded", or None before the first.
+    ai_review: str | None = None
+    ai_findings: int = 0
+    ai_error: str | None = None
 
 
 class CodeReviewStatusResponse(BaseModel):

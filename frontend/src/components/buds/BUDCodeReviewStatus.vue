@@ -23,6 +23,8 @@ import {
   CODE_REVIEW_OVERRIDE_REASON_MAX,
 } from '@/types'
 import AppCallout from '@/components/common/AppCallout.vue'
+import { aiReviewText, isReviewDone, lacksApproval, reviewerText } from '@/utils/codeReview'
+import { wordList } from '@/utils/format'
 
 const props = defineProps<{
   budId: string
@@ -61,12 +63,8 @@ const canStartReview = computed(
     !unsupportedReason.value,
 )
 
-// Re-review dialog state. `startFresh` controls whether the backend
-// resumes the prior Claude CLI session (default, faster) or mints a
-// brand new one (use when the PR has new commits since the last run
-// or the previous session went off the rails).
+// Re-review dialog state.
 const showRerunDialog = ref(false)
-const startFresh = ref(false)
 const rerunning = ref(false)
 const rerunError = ref('')
 
@@ -97,9 +95,8 @@ const reasonIsValid = computed(() => {
   )
 })
 
-const allMerged = computed(() =>
-  repos.value.length > 0 && repos.value.every(r => r.pr_state === 'merged'),
-)
+const reviewDone = computed(() => repos.value.length > 0 && repos.value.every(isReviewDone))
+const mergedUnapproved = computed(() => repos.value.filter(lacksApproval).map(r => r.repo_name))
 
 async function loadStatus(): Promise<void> {
   loading.value = true
@@ -159,7 +156,6 @@ async function submitOverride(): Promise<void> {
 }
 
 function openRerunDialog(): void {
-  startFresh.value = false
   rerunError.value = ''
   showRerunDialog.value = true
 }
@@ -168,7 +164,7 @@ async function submitRerun(): Promise<void> {
   if (rerunning.value) return
   rerunning.value = true
   rerunError.value = ''
-  const result = await budStore.regenerateCodeReview(props.budId, startFresh.value)
+  const result = await budStore.regenerateCodeReview(props.budId, true)
   rerunning.value = false
   if (result) {
     showRerunDialog.value = false
@@ -190,6 +186,7 @@ async function submitRerun(): Promise<void> {
 function isAwaitingMerge(repo: CodeReviewRepoStatus): boolean {
   return (
     repo.pr_state === 'open' &&
+    (!repo.approval_required || repo.approved) &&
     repo.total_comment_count > 0 &&
     repo.comment_count === 0
   )
@@ -197,6 +194,7 @@ function isAwaitingMerge(repo: CodeReviewRepoStatus): boolean {
 
 function stateColor(repo: CodeReviewRepoStatus): string {
   if (isAwaitingMerge(repo)) return 'success'
+  if (lacksApproval(repo)) return 'warning'
   switch (repo.pr_state) {
     case 'merged': return 'success'
     case 'open': return 'info'
@@ -259,7 +257,7 @@ function commentBadgeTooltip(repo: CodeReviewRepoStatus): string {
         Re-review
       </v-btn>
       <v-btn
-        v-if="!loading && repos.length > 0 && !allMerged"
+        v-if="!loading && repos.length > 0 && !reviewDone"
         variant="outlined"
         size="small"
         prepend-icon="mdi-fast-forward"
@@ -292,12 +290,17 @@ function commentBadgeTooltip(repo: CodeReviewRepoStatus): string {
       <template v-else-if="needsRepoSelection">
         This BUD was moved to code review manually. Pick the repos to review below to start the agent.
       </template>
-      <template v-else-if="allMerged">
-        All PRs merged. This BUD will auto-advance to QA shortly.
+      <template v-else-if="reviewDone">
+        All PRs reviewed and merged. This BUD will auto-advance to QA shortly.
+      </template>
+      <template v-else-if="mergedUnapproved.length">
+        {{ wordList(mergedUnapproved) }} was merged without its reviewer's approval, which this
+        BUD needs before QA. Ask for the approval on GitHub, or use
+        <strong>Override to QA</strong> with a reason.
       </template>
       <template v-else>
-        Review and merge each impacted repo's PR on GitHub to progress to QA,
-        or use <strong>Override to QA</strong> with a reason if merges don't apply
+        The AI reviews each PR first, then a reviewer is asked on GitHub. Each PR has to be
+        approved, where its repo has reviewers, and merged to progress to QA. Or use <strong>Override to QA</strong> with a reason if merges don't apply
         (docs-only changes, manual merges, etc.).
       </template>
     </div>
@@ -390,6 +393,16 @@ function commentBadgeTooltip(repo: CodeReviewRepoStatus): string {
               #{{ repo.pr_number }}
             </span>
           </v-list-item-title>
+          <div v-if="aiReviewText(repo)" class="text-caption" :class="repo.ai_review === 'failed' ? 'text-error' : 'text-medium-emphasis'">
+            {{ aiReviewText(repo) }}
+          </div>
+          <div
+            v-if="reviewerText(repo)"
+            class="text-caption text-medium-emphasis"
+            :title="repo.reviewer_reason ?? undefined"
+          >
+            {{ reviewerText(repo) }}
+          </div>
 
           <template #append>
             <v-chip
@@ -424,7 +437,7 @@ function commentBadgeTooltip(repo: CodeReviewRepoStatus): string {
         <v-card-title class="text-h6 pb-1">Override code review</v-card-title>
         <v-card-text class="pb-2">
           <p class="text-body-2 text-medium-emphasis mb-3">
-            This will skip the PR-merge requirement and move the BUD straight to QA.
+            This will skip the approval and PR-merge requirements and move the BUD straight to QA.
             The reason will be recorded in the timeline for audit.
           </p>
           <v-textarea
@@ -472,25 +485,13 @@ function commentBadgeTooltip(repo: CodeReviewRepoStatus): string {
         <v-card-title class="text-h6 pb-1">Re-run code review?</v-card-title>
         <v-card-text class="pb-2">
           <p class="text-body-2 text-medium-emphasis mb-2">
-            This will clear the current findings on this BUD and re-run the
-            code-review agent.
+            The AI reads every open PR again from the start, even ones that haven't
+            changed, and refreshes its findings on this BUD.
           </p>
           <p class="text-body-2 text-medium-emphasis mb-2">
-            By default the agent resumes its previous session — faster, cheaper,
-            and the repo doesn't need to be re-indexed. Comments already posted
-            on GitHub PRs stay on GitHub.
-          </p>
-          <v-checkbox
-            v-model="startFresh"
-            density="compact"
-            hide-details
-            label="Start fresh (ignore previous context)"
-            :disabled="rerunning"
-            class="mb-1"
-          />
-          <p class="text-caption text-medium-emphasis ml-8 mb-0">
-            Use this if the PR has new commits since the last review, or if
-            the previous run went off the rails.
+            New commits are reviewed on their own, so you only need this after a
+            failed run or a change to the review instructions. Comments already
+            on GitHub stay there.
           </p>
           <AppCallout v-if="rerunError" variant="error" class="mt-3">
             {{ rerunError }}

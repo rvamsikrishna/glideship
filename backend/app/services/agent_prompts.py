@@ -247,11 +247,11 @@ async def build_code_review_prompt(
 
     pr_repo = PullRequestRepository(db, org_id=org_id)
     linked_prs = await pr_repo.list_for_bud(bud.id)
-    pr_branches: dict[str, str] = {}
+    pr_branches: dict[str, tuple[str, str]] = {}
     for pr in linked_prs:
         if pr.state.value == "open":
             repo_short = pr.github_repo_full_name.split("/")[-1]
-            pr_branches[repo_short] = pr.head_branch
+            pr_branches[repo_short] = (pr.head_branch, pr.base_branch)
 
     repo_sections, working_dir = _build_repo_diff_sections(
         confirmed_repos,
@@ -435,7 +435,7 @@ async def _repo_ids_by_path(db: Any, org_id: uuid_mod.UUID) -> dict[str, str]:
 def _build_repo_diff_sections(
     confirmed_repos: list[dict[str, Any]],
     last_shas: dict[str, str],
-    pr_branches: dict[str, str],
+    pr_branches: dict[str, tuple[str, str]],
     repo_ids_by_path: dict[str, str],
 ) -> tuple[list[str], str | None]:
     """Build repo sections with diff commands (shared by code review & testing)."""
@@ -455,12 +455,12 @@ def _build_repo_diff_sections(
         if repo_id:
             header += f"  - repo_id: `{repo_id}`\n"
 
-        pr_branch = pr_branches.get(repo_name)
-        if pr_branch:
+        if repo_name in pr_branches:
+            pr_branch, base = pr_branches[repo_name]
             sections.append(
                 header + f"  - PR branch: `{pr_branch}`\n"
-                f"  - First run: `git fetch origin {pr_branch}`\n"
-                f"  - Diff command: `git diff main...origin/{pr_branch} --stat --patch`"
+                f"  - First run: `git fetch origin {base} {pr_branch}`\n"
+                f"  - Diff command: `git diff origin/{base}...origin/{pr_branch} --stat --patch`"
             )
         else:
             last_sha = last_shas.get(repo_path, "HEAD")

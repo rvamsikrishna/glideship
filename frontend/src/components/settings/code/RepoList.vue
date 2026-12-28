@@ -25,8 +25,8 @@
     - The cross-repo finalization strip below the rows
     - The Add dialog and the Remove confirm dialog
 
-  Branch-mapping editing is bubbled up to the parent so a single
-  RepoBranchMappingDialog instance handles every row at page level.
+  Branch-mapping and reviewer editing are bubbled up to the parent so
+  a single dialog of each handles every row at page level.
 -->
 <template>
   <v-card class="pa-0 settings-card mb-6" color="surface" variant="flat">
@@ -66,6 +66,7 @@
         :run="runByRepo[repo.id] ?? null"
         @toggle-select="onToggleSelect"
         @edit-branches="emit('edit-branches', $event)"
+        @edit-reviewers="emit('edit-reviewers', $event)"
         @toggle-status="onToggleStatus"
         @request-remove="onRemove"
       />
@@ -114,6 +115,7 @@ withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'edit-branches': [repo: RepoInfo]
+  'edit-reviewers': [repo: RepoInfo]
 }>()
 
 const settingsStore = useSettingsStore()

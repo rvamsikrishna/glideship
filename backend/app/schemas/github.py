@@ -72,6 +72,8 @@ class GitHubReview(BaseModel):
     body: str | None = None
     html_url: str | None = None
     user: GitHubUser
+    # The commit that was reviewed; an approval only holds for this one.
+    commit_id: str | None = None
 
 
 class GitHubComment(BaseModel):
@@ -90,6 +92,9 @@ class GitHubComment(BaseModel):
     # posted (the agent stages a ``review_id`` tag on its stored entries,
     # then both the review-summary event AND each comment event arrive).
     pull_request_review_id: int | None = None
+    # Set on a reply inside a conversation. Only the first comment raises a problem.
+    in_reply_to_id: int | None = None
+    commit_id: str | None = None
 
 
 class GitHubReviewThreadComment(BaseModel):

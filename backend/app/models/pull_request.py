@@ -21,6 +21,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     Enum,
     ForeignKey,
@@ -133,6 +134,19 @@ class PullRequest(BaseModel):
         nullable=False,
         default=PRReviewStatus.PENDING,
     )
+    # The commit the PR currently points at, and the one last approved. An
+    # approval only counts while the two match.
+    head_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Set on PRs opened since reviews became required, so BUDs already in
+    # flight aren't held back by an approval nobody was asked for.
+    approval_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    approved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
     metadata_: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     def __repr__(self) -> str:

@@ -64,7 +64,7 @@ const {
           Advance to Testing
         </div>
         <div class="text-body-2 text-medium-emphasis mb-3">
-          Some PRs aren't merged yet. Please explain why you're manually
+          Some PRs aren't approved and merged yet. Please explain why you're manually
           advancing to QA.
         </div>
         <v-textarea

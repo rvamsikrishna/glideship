@@ -24,10 +24,20 @@ terminal event; any other error is recorded and fails the job.
 
 import asyncio
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.database import AsyncSessionLocal
 from app.schemas.jobs import JobState
-from app.services.agents.subject import AgentRunCanceledError, AgentRunRef, AgentSubject
+from app.services.agents.subject import (
+    AgentLaunch,
+    AgentPrompt,
+    AgentRunCanceledError,
+    AgentRunRef,
+    AgentSubject,
+    MultiAgentSubject,
+)
 from app.services.ai_runner import run_agent_for_org_id
+from app.services.claude_runner import ClaudeRunResult
 from app.services.job_queue import cancel_reason, is_shutting_down, update_job
 from app.services.job_utils import make_progress_callback
 
@@ -41,6 +51,29 @@ def _why_canceled(job_id: str) -> str:
     if stated:
         return stated
     return RESTART_REASON if is_shutting_down() else DEFAULT_CANCEL_REASON
+
+
+async def _run_agents(
+    job_id: str,
+    run: AgentRunRef,
+    subject: AgentSubject,
+    db: AsyncSession,
+    prompt: AgentPrompt,
+    launch: AgentLaunch,
+) -> ClaudeRunResult:
+    """The run's result: from the subject's own agents if it has any, else the usual one."""
+    if isinstance(subject, MultiAgentSubject):
+        combined = await subject.run_agents(db, launch, make_progress_callback(job_id))
+        if combined is not None:
+            return combined
+    result = await run_agent_for_org_id(
+        run.org_id,
+        prompt=prompt.text,
+        working_dir=launch.spawn_cwd,
+        config=launch.config,
+        progress_callback=make_progress_callback(job_id),
+    )
+    return await subject.review(db, result, prompt, launch, make_progress_callback(job_id))
 
 
 async def execute_agent_run(job_id: str, run: AgentRunRef, subject: AgentSubject) -> None:
@@ -65,16 +98,7 @@ async def execute_agent_run(job_id: str, run: AgentRunRef, subject: AgentSubject
 
             update_job(job_id, status_message="Running agent...", progress_pct=20)
             launch = await subject.prepare(db, prompt, subject.mcp_grant())
-            result = await run_agent_for_org_id(
-                run.org_id,
-                prompt=prompt.text,
-                working_dir=launch.spawn_cwd,
-                config=launch.config,
-                progress_callback=make_progress_callback(job_id),
-            )
-            result = await subject.review(
-                db, result, prompt, launch, make_progress_callback(job_id)
-            )
+            result = await _run_agents(job_id, run, subject, db, prompt, launch)
             subject.log_phase(
                 "claude_completed",
                 task_id=str(run.run_id),

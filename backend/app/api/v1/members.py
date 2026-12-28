@@ -32,6 +32,8 @@ from app.core.security import hash_password
 from app.models.user import OrgToUser, User, UserRole
 from app.repositories.developer_xp import DeveloperXPRepository, RewardEventRepository
 from app.repositories.organization import OrganizationRepository
+from app.repositories.pr_review_assignment import PRReviewAssignmentRepository
+from app.repositories.pr_review_finding import PRReviewFindingRepository
 from app.repositories.pull_request import PullRequestRepository
 from app.repositories.role import RoleRepository
 from app.repositories.skill_profile import SkillProfileRepository
@@ -604,6 +606,9 @@ async def merge_members(
     # PRs while the deactivated row holds the entire history.
     pr_repo = PullRequestRepository(db, org_id=org.id)
     repointed_prs = await pr_repo.repoint_author(source.id, target.id)
+    # The same for their reviews, and the repositories they review.
+    await PRReviewAssignmentRepository(db, org_id=org.id).repoint_reviewer(source.id, target.id)
+    await PRReviewFindingRepository(db, org_id=org.id).repoint_reviewer(source.id, target.id)
 
     # 2. Rebind every email source owned (primary + aliases) onto target.
     # Force-overwrite any prior conflicting row so a stale alias from an

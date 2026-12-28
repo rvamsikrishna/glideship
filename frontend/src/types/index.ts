@@ -716,6 +716,8 @@ export interface RepoInfo {
   mainBranch: string | null
   developBranch: string | null
   uatBranch: string | null
+  primaryReviewerId?: string | null
+  secondaryReviewerId?: string | null
   hasUncommittedChanges: boolean
   setupStatus: 'merged' | 'not_setup'
   /** MCP setup-PR tracking. `setupBranchPushedAt` is the only signal
@@ -1048,6 +1050,8 @@ export type NotificationType =
   | 'board_handover_returned'
   | 'board_handover_delivered'
   | 'board_due'
+  | 'review_requested'
+  | 'review_update'
 
 /**
  * Structured payload attached to a race-invite notification.
@@ -1152,6 +1156,19 @@ export interface CodeReviewRepoStatus {
   total_comment_count: number
   /** Comments marked resolved via the ``pull_request_review_thread`` webhook. */
   resolved_comment_count: number
+  /** Merging needs a reviewer's approval of the merged commit. */
+  approval_required: boolean
+  approved: boolean
+  approved_by: string | null
+  changes_requested: boolean
+  reviewer_name: string | null
+  reviewer_slot: string | null
+  reviewer_reason: string | null
+  /** Why nobody could be asked, when the repo has reviewers but none is free to. */
+  no_reviewer_reason: string | null
+  ai_review: 'running' | 'completed' | 'failed' | 'superseded' | null
+  ai_findings: number
+  ai_error: string | null
 }
 
 export interface CodeReviewStatusResponse {

@@ -25,6 +25,7 @@ from typing import Any
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.bud import BUDStatus
 from app.models.organization import Organization
 from app.models.pull_request import PRReviewStatus, PRState, PullRequest
 from app.models.tracked_repository import SetupPrState, TrackedRepository
@@ -37,6 +38,15 @@ from app.schemas.github import (
     GitHubReviewThread,
 )
 from app.services.bud_timeline import record_event
+from app.services.code_review.approval import note_new_commits
+from app.services.code_review.tracking import (
+    is_own_post,
+    note_comment,
+    note_dismissed,
+    note_review,
+    note_thread,
+)
+from app.services.code_review.trigger import report_unapproved_merge, start_code_review
 from app.services.identity_resolution import resolve_canonical_user
 from app.services.org_settings import is_uat_enabled
 from app.services.pr_auto_transition import (
@@ -72,6 +82,8 @@ async def handle_github_event(
         pr_data = GitHubPullRequest.model_validate(payload["pull_request"])
         if action == "opened":
             await _handle_pr_opened(org_id, repo, pr_data, db)
+        elif action == "reopened":
+            await _handle_pr_reopened(org_id, pr_data, db)
         elif action == "closed":
             await _handle_pr_closed(org_id, repo, pr_data, db)
         elif action == "synchronize":
@@ -86,10 +98,13 @@ async def handle_github_event(
             changes = payload.get("changes") or {}
             if changes.keys() & {"title", "base"}:
                 await _handle_pr_edited(org_id, pr_data, db)
-    elif event_type == "pull_request_review" and action == "submitted":
+    elif event_type == "pull_request_review" and action in ("submitted", "dismissed"):
         review = GitHubReview.model_validate(payload["review"])
         pr_data = GitHubPullRequest.model_validate(payload["pull_request"])
-        await _handle_review_submitted(org_id, pr_data, review, db)
+        if action == "submitted":
+            await _handle_review_submitted(org_id, pr_data, review, db)
+        else:
+            await _handle_review_dismissed(org_id, pr_data, review, db)
     elif event_type in ("issue_comment", "pull_request_review_comment"):
         if action == "created":
             comment = GitHubComment.model_validate(payload["comment"])
@@ -143,6 +158,9 @@ async def _handle_pr_opened(
         state=PRState.OPEN,
         author_github_login=pr_data.user.login,
         author_user_id=author_user_id,
+        head_sha=pr_data.head.sha,
+        # Pull requests opened before reviewers existed keep the old rule.
+        approval_required=True,
     )
     db.add(pr)
     await db.flush()
@@ -159,7 +177,10 @@ async def _handle_pr_opened(
                 "html_url": pr_data.html_url,
             },
         )
-        await check_all_repos_have_prs(db, org_id, bud)
+        if bud.status == BUDStatus.CODE_REVIEW:
+            await start_code_review(db, org_id, bud)
+        else:
+            await check_all_repos_have_prs(db, org_id, bud)
 
     # XP is no longer credited on PR open. The outcome-based model awards
     # XP at stage promotion (PR merged into a tracked repo's develop /
@@ -222,6 +243,7 @@ async def _handle_pr_closed(
         await db.commit()
         return
 
+    note_new_commits(pr, pr_data.head.sha)
     pr.state = PRState.MERGED if is_merged else PRState.CLOSED
     if is_merged and pr_data.merged_at:
         from datetime import datetime
@@ -258,6 +280,8 @@ async def _handle_pr_closed(
         await _maybe_detect_release_promotion(org_id, repo, pr_data, pr, db)
 
     await db.commit()
+    if is_merged:
+        await report_unapproved_merge(db, pr)
 
     if pr.bud_id:
         from app.services.event_bus import publish
@@ -407,12 +431,40 @@ async def _handle_pr_synchronize(
     pr_data: GitHubPullRequest,
     db: AsyncSession,
 ) -> None:
-    """Update PR record on push (force push, new commits)."""
+    """Record a push (force push, new commits) and review the PR again."""
     pr_repo = PullRequestRepository(db, org_id=org_id)
     pr = await pr_repo.get_by_github_pr_id(pr_data.id)
-    if pr:
-        pr.head_branch = pr_data.head.ref
-        await db.commit()
+    if pr is None:
+        return
+    pr.head_branch = pr_data.head.ref
+    moved = note_new_commits(pr, pr_data.head.sha)
+    await db.commit()
+    if moved:
+        await _review_bud(db, org_id, pr.bud_id)
+
+
+async def _handle_pr_reopened(
+    org_id: uuid.UUID,
+    pr_data: GitHubPullRequest,
+    db: AsyncSession,
+) -> None:
+    """Put a closed PR back in play and review it."""
+    pr = await PullRequestRepository(db, org_id=org_id).get_by_github_pr_id(pr_data.id)
+    if pr is None:
+        return
+    pr.state = PRState.OPEN
+    note_new_commits(pr, pr_data.head.sha)
+    await db.commit()
+    await _review_bud(db, org_id, pr.bud_id)
+
+
+async def _review_bud(db: AsyncSession, org_id: uuid.UUID, bud_id: uuid.UUID | None) -> None:
+    """Review the BUD's pull requests if it is in code review."""
+    if bud_id is None:
+        return
+    bud = await BUDRepository(db, org_id=org_id).get_by_id(bud_id)
+    if bud is not None:
+        await start_code_review(db, org_id, bud)
 
 
 async def _handle_pr_edited(
@@ -447,6 +499,7 @@ async def _handle_pr_edited(
     # this handler when at least one of them changed, so the writes are
     # never wasted.
     title_changed = pr.title != pr_data.title
+    base_changed = pr.base_branch != pr_data.base.ref
     pr.title = pr_data.title
     pr.base_branch = pr_data.base.ref
     pr.head_branch = pr_data.head.ref
@@ -458,13 +511,16 @@ async def _handle_pr_edited(
     # previous, looser regex used to accept). The auto-transition checks
     # downstream key off ``pr.bud_id``; leaving the link intact keeps
     # the development → code_review threshold stable across base edits.
-    if not title_changed:
-        await db.commit()
-        return
-
-    new_bud_id, new_bud = await resolve_bud_from_pr(db, org_id, pr_data.head.ref, pr_data.title)
+    new_bud_id, new_bud = pr.bud_id, None
+    if title_changed:
+        new_bud_id, new_bud = await resolve_bud_from_pr(
+            db, org_id, pr_data.head.ref, pr_data.title
+        )
     if new_bud_id == pr.bud_id:
         await db.commit()
+        if base_changed:
+            # Another base means another diff.
+            await _review_bud(db, org_id, pr.bud_id)
         return
 
     old_bud_id = pr.bud_id
@@ -513,6 +569,7 @@ async def _handle_pr_edited(
             await check_all_repos_have_prs(db, org_id, old_bud)
     if new_bud is not None:
         await check_all_repos_have_prs(db, org_id, new_bud)
+        await _review_bud(db, org_id, new_bud_id)
 
     logger.info(
         "pr_relinked_on_title_edit",
@@ -543,6 +600,9 @@ async def _handle_review_submitted(
     if new_status:
         pr.review_status = new_status
 
+    reviewer_user_id = await _resolve_github_user(db, org_id, review.user.login)
+    await note_review(db, pr, review, reviewer_user_id)
+
     # Fetch individual inline comments from GitHub API, store in dedicated column
     if pr.bud_id:
         try:
@@ -562,11 +622,6 @@ async def _handle_review_submitted(
 
     # Award XP to the reviewer
     if new_status:
-        reviewer_user_id = await _resolve_github_user(
-            db,
-            org_id,
-            review.user.login,
-        )
         if reviewer_user_id:
             try:
                 from app.services.xp_service import award_xp
@@ -622,6 +677,9 @@ async def _handle_review_submitted(
             )
 
     await db.commit()
+    if pr.bud_id and new_status is PRReviewStatus.APPROVED:
+        # An approval given after the merge is what the BUD was waiting for.
+        await check_all_prs_merged(db, org_id, pr.bud_id)
 
     if pr.bud_id:
         from app.services.event_bus import publish
@@ -632,6 +690,22 @@ async def _handle_review_submitted(
         )
 
 
+async def _handle_review_dismissed(
+    org_id: uuid.UUID,
+    pr_data: GitHubPullRequest,
+    review: GitHubReview,
+    db: AsyncSession,
+) -> None:
+    """Withdraw an approval that was dismissed on GitHub."""
+    pr = await PullRequestRepository(db, org_id=org_id).get_by_github_pr_id(pr_data.id)
+    if pr is None:
+        return
+    reviewer_user_id = await _resolve_github_user(db, org_id, review.user.login)
+    if note_dismissed(pr, reviewer_user_id):
+        pr.review_status = PRReviewStatus.PENDING
+        await db.commit()
+
+
 async def _fetch_and_store_review_comments(
     db: AsyncSession,
     org_id: uuid.UUID,
@@ -640,6 +714,8 @@ async def _fetch_and_store_review_comments(
     review: GitHubReview,
 ) -> None:
     """Fetch inline comments for a review from GitHub API, store in BUD."""
+    if is_own_post(review.user.login, review.body):
+        return
     from app.models.organization import Organization
     from app.repositories.bud import BUDRepository
     from app.services.github_app_auth import get_installation_token
@@ -760,6 +836,8 @@ async def _handle_review_thread(
     pr = await pr_repo.get_by_github_pr_id(pr_data.id)
     if pr is None or pr.bud_id is None:
         return
+    await note_thread(db, pr, thread, resolved=resolved)
+    await db.commit()
 
     thread_comment_ids = {c.id for c in thread.comments}
     thread_locations = {(c.path or "", c.line or 0) for c in thread.comments if c.path is not None}
@@ -825,8 +903,11 @@ async def _handle_pr_comment(
         return
     pr_repo = PullRequestRepository(db, org_id=org_id)
     pr = await pr_repo.get_by_repo_and_number(repo.github_repo_full_name, pr_number)
-    if not pr or not pr.bud_id:
+    if not pr or not pr.bud_id or is_own_post(comment.user.login, comment.body):
         return
+    commenter_id = await _resolve_github_user(db, org_id, comment.user.login)
+    await note_comment(db, pr, comment, commenter_id)
+    await db.commit()
 
     bud_repo = BUDRepository(db, org_id=org_id)
     bud = await bud_repo.get_by_id_for_update(pr.bud_id)

@@ -140,6 +140,15 @@ from app.models.office_location import OfficeLocation
 from app.models.organization import Organization
 from app.models.permission import Permission, PermissionCategory
 from app.models.policy_holiday import PolicyHoliday
+from app.models.pr_review_assignment import PRReviewAssignment, ReviewerSlot
+from app.models.pr_review_finding import (
+    FindingSeverity,
+    FindingSource,
+    FindingStatus,
+    PRReviewFinding,
+)
+from app.models.pr_review_miss import MissStatus, PRReviewMiss
+from app.models.pr_review_run import PRReviewRun, ReviewRunStatus
 from app.models.pull_request import PRReviewStatus, PRState, PullRequest
 from app.models.qa_test_evidence import QATestEvidence
 from app.models.quiz import Quiz, QuizStatus
@@ -375,4 +384,14 @@ __all__ = [
     "YieldOfferStatus",
     "RewardEvent",
     "RewardType",
+    "PRReviewAssignment",
+    "PRReviewFinding",
+    "PRReviewMiss",
+    "PRReviewRun",
+    "FindingSeverity",
+    "FindingSource",
+    "FindingStatus",
+    "MissStatus",
+    "ReviewRunStatus",
+    "ReviewerSlot",
 ]

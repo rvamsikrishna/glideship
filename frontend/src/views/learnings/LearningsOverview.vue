@@ -16,7 +16,7 @@
 
 <!-- Org-level Learnings: trends across closed BUDs from
      GET /v1/learnings/overview — headline numbers, where the days go by
-     stage, shipped per week, stages that overrun and top contributors. -->
+     stage, shipped per week, stages that overrun and top contributors — then how code review is going. -->
 <template>
   <AppPage
     title="Learnings"
@@ -45,17 +45,25 @@
       <RepeatOffenderCard v-if="overview.repeat_offender_phases.length" :offenders="overview.repeat_offender_phases" />
       <TopContributorsCard :contributors="overview.top_contributors" />
     </template>
+
+    <!-- Load on their own: reviews happen long before a first BUD closes. -->
+    <TeamReviewsCard ref="teamReviews" />
+    <ReviewProgressCard ref="reviewProgress" />
+    <ReviewMissesCard ref="reviewMisses" @decided="refreshReviewNumbers" />
   </AppPage>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AppCallout from '@/components/common/AppCallout.vue'
 import AppPage from '@/components/common/AppPage.vue'
 import LearningsKpiRow from '@/components/learnings/LearningsKpiRow.vue'
 import RepeatOffenderCard from '@/components/learnings/RepeatOffenderCard.vue'
+import ReviewMissesCard from '@/components/learnings/ReviewMissesCard.vue'
+import ReviewProgressCard from '@/components/learnings/ReviewProgressCard.vue'
 import ShippedPerWeekCard from '@/components/learnings/ShippedPerWeekCard.vue'
 import StageBreakdownCard from '@/components/learnings/StageBreakdownCard.vue'
+import TeamReviewsCard from '@/components/learnings/TeamReviewsCard.vue'
 import TopContributorsCard from '@/components/learnings/TopContributorsCard.vue'
 import { useLearningsOverview } from '@/composables/useLearningsOverview'
 import { learningsKpis } from '@/utils/learningsOverview'
@@ -66,8 +74,19 @@ onMounted(() => {
   void fetchOverview()
 })
 
+const teamReviews = ref<InstanceType<typeof TeamReviewsCard> | null>(null)
+const reviewProgress = ref<InstanceType<typeof ReviewProgressCard> | null>(null)
+const reviewMisses = ref<InstanceType<typeof ReviewMissesCard> | null>(null)
+
+function refreshReviewNumbers(): void {
+  void teamReviews.value?.load()
+  void reviewProgress.value?.load()
+}
+
 function refresh(): void {
   void fetchOverview(true)
+  refreshReviewNumbers()
+  void reviewMisses.value?.load()
 }
 
 const overviewIsEmpty = computed(() => !loading.value && isEmpty(overview.value))

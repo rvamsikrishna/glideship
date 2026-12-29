@@ -35,6 +35,7 @@ from app.services.code_review.lenses import (
     SWEEP,
     Lens,
     lenses_for,
+    risk_lens,
     sweeps,
     verifier_count,
 )
@@ -112,6 +113,7 @@ async def run_review(
         round=job.round,
         automation_test_plan=_plan_text(plan.get("automation_test_plan_md")),
         manual_test_plan=_plan_text(plan.get("manual_test_plan_md")),
+        risk=answers.get(risk_lens(job.depth).key),
     )
 
 
@@ -170,6 +172,7 @@ def _prompt(
         incremental=workspace.incremental,
         earlier=earlier,
         with_test_plan=lens is REQUIREMENTS,
+        with_risk=lens is risk_lens(job.depth),
     )
 
 

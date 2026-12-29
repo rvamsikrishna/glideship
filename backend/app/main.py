@@ -51,6 +51,7 @@ from app.services.leave.digest_scheduler import run_forever as run_leave_digest
 from app.services.leave.slack_status.scheduler import run_forever as run_slack_status
 from app.services.mcp_audit_cleanup import run_forever as run_audit_cleanup
 from app.services.minigame_nudge import run_forever as run_minigame_nudge
+from app.services.nightly_review.scheduler import run_forever as run_nightly_review
 from app.services.pr_merge_worker import WorkerPool, start_pr_merge_workers
 from app.services.quiz_batch_generation import run_forever as run_quiz_batch_topup
 from app.services.quiz_monthly_rollup import run_forever as run_quiz_monthly_rollup
@@ -344,6 +345,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # 8m. Daily follow-ups: an opt-in DM of each person's due cards and BUDs at
     # their own local time, claimed once per person-day.
     followups_task = asyncio.create_task(run_followups())
+    # Nightly review of code already in the repositories, off until an org turns it on.
+    nightly_review_task = asyncio.create_task(run_nightly_review())
     # Opens, refreshes and closes appraisal check-ins for every org (Slack or not).
     appraisal_check_in_task = asyncio.create_task(run_check_in_scheduler())
     # Finishes pending AI drafts; the queue is the rows, so a restart loses nothing.
@@ -398,6 +401,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     board_due_task.cancel()
     board_agent_stale_task.cancel()
     followups_task.cancel()
+    nightly_review_task.cancel()
     appraisal_check_in_task.cancel()
     appraisal_draft_task.cancel()
     appraisal_reminder_task.cancel()

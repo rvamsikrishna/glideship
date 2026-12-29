@@ -54,6 +54,7 @@ class NotificationType(StrEnum):
     BOARD_DUE = "board_due"
     REVIEW_REQUESTED = "review_requested"
     REVIEW_UPDATE = "review_update"
+    NIGHTLY_PROBLEMS = "nightly_problems"
 
 
 class Notification(BaseModel):

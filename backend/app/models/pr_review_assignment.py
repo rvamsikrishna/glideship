@@ -41,11 +41,11 @@ class ReviewerSlot(StrEnum):
 
 
 class PRReviewAssignment(BaseModel):
-    """The person asked to review a pull request (one per pull request)."""
+    """Someone asked to review a pull request: one person, or two when it is high risk."""
 
     __tablename__ = "pr_review_assignments"
     __table_args__ = (
-        UniqueConstraint("pull_request_id", name="uq_pr_review_assignment_pr"),
+        UniqueConstraint("pull_request_id", "place", name="uq_pr_review_assignment_place"),
         Index("ix_pr_review_assignments_reviewer", "org_id", "reviewer_id"),
         Index("ix_pr_review_assignments_bud", "bud_id"),
     )
@@ -59,6 +59,8 @@ class PRReviewAssignment(BaseModel):
     bud_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("bud_documents.id", ondelete="CASCADE"), nullable=True
     )
+    # 1 for the reviewer every pull request gets, 2 for the second approval.
+    place: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     reviewer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

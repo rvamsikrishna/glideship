@@ -107,6 +107,20 @@ const ROWS: Record<string, Row> = {
   merged_without_approval: (_e, d) => ({
     primary: [text(`PR #${str(d?.pr_number)} was merged without approval, so the BUD stays in code review`)],
   }),
+  merged_with_problems: (_e, d) => ({
+    primary: [text(`PR #${str(d?.pr_number)} was merged with important problems open, so the BUD stays in code review`)],
+  }),
+  problem_closed: (e, d) => ({
+    primary: [...actor(e.actor_name), text(`closed "${str(d?.title)}" on PR #${str(d?.pr_number)} without a fix`)],
+    meta: reason(d),
+  }),
+  risk_changed: (e, d) => ({
+    primary: [
+      ...actor(e.actor_name),
+      text(`set the risk of PR #${str(d?.pr_number)} to ${str(d?.to)}${d?.from ? ` (was ${str(d.from)})` : ''}`),
+    ],
+    meta: reason(d),
+  }),
   estimate_generated: (_e, d) => ({
     primary: [
       text(`AI estimated PROD by ${formatShortDate(d?.prod_p70 as string | null | undefined)}`),

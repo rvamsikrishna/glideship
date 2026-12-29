@@ -16,15 +16,76 @@
 
 export type ReviewDepth = 'quick' | 'standard' | 'deep'
 
+export interface NightlyReviewSettings {
+  enabled: boolean
+  /** "HH:MM" on the org's own clock. */
+  startTime: string
+  notifyTime: string
+  recipientIds: string[]
+  /** Empty for every repository. */
+  repoIds: string[]
+  /** How many parts of the code are read each night. */
+  parts: number
+}
+
 export interface CodeReviewSettings {
   /** Open pull requests plus BUDs in development at which someone counts as busy. */
   busyLimit: number
   depth: ReviewDepth
+  nightly: NightlyReviewSettings
 }
 
 export interface RepoReviewers {
   primaryReviewerId: string | null
   secondaryReviewerId: string | null
+  /** High-risk pull requests need two approvals. */
+  secondApproval: boolean
+  /** Files, folders or "*" patterns that always count as high risk. */
+  riskPaths: string[]
+}
+
+export type RiskLevel = 'low' | 'medium' | 'high'
+
+/** An important AI finding that holds its BUD in code review. */
+export interface OpenProblem {
+  id: string
+  pr_number: number
+  pr_url: string
+  repo_name: string
+  file: string
+  line: number | null
+  title: string
+  body: string
+  /** Resolved on GitHub, but nobody said why. */
+  closed_without_reason: boolean
+}
+
+export interface NightlyProblem {
+  id: string
+  repo_name: string
+  file: string
+  line: number | null
+  url: string | null
+  category: string
+  title: string
+  body: string
+  created_at: string
+}
+
+export interface NightlyRun {
+  night: string
+  repo_name: string
+  area: string
+  file_count: number
+  status: string
+  found_count: number
+  error: string | null
+}
+
+export interface NightlyReview {
+  can_decide: boolean
+  problems: NightlyProblem[]
+  last_runs: NightlyRun[]
 }
 
 export interface ReviewerOption {
@@ -48,6 +109,7 @@ export interface PullRequestReview {
   pr_title: string
   repo_name: string
   pr_state: string
+  risk_level: RiskLevel | null
   author_name: string
   opened_at: string
   ai_rounds: number

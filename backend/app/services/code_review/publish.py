@@ -28,10 +28,12 @@ from app.models.pr_review_finding import (
     PRReviewFinding,
 )
 from app.models.pr_review_run import PRReviewRun
+from app.models.pull_request import PullRequest
 from app.repositories.bud import BUDRepository
 from app.repositories.pr_review_finding import PRReviewFindingRepository
 from app.services.code_review.comments import finding_comment, safe_text, split_inline, summary
 from app.services.code_review.findings import fingerprint
+from app.services.code_review.risk import risk_text
 from app.services.code_review.types import Finding, ReviewOutcome, ReviewTarget, ReviewWorkspace
 from app.services.github_app_auth import get_installation_token
 from app.services.github_client import GitHubClient
@@ -75,7 +77,9 @@ async def publish_review(
     if not token:
         logger.warning("code_review_not_posted_no_token", pr_number=target.number)
         return PublishedReview(posted_to_github=False, still_open=still_open)
-    posted = await _post(token, target, workspace, outcome, still_open)
+    pr = await db.get(PullRequest, target.pull_request_id)
+    risk = (pr.risk_level, risk_text(pr)) if pr and pr.risk_level else None
+    posted = await _post(token, target, workspace, outcome, still_open, risk)
     review_id = (posted or {}).get("id")
     if not isinstance(review_id, int):
         return PublishedReview(posted_to_github=False, still_open=still_open)
@@ -127,6 +131,7 @@ async def _post(
     workspace: ReviewWorkspace,
     outcome: ReviewOutcome,
     still_open: int,
+    risk: tuple[str, str | None] | None,
 ) -> dict[str, Any] | None:
     """Post one review with its inline comments; ``None`` when GitHub refused."""
     inline, rest = split_inline(outcome.findings, workspace)
@@ -138,7 +143,7 @@ async def _post(
         return await GitHubClient(token).create_pr_review(
             target.full_name,
             target.number,
-            body=summary(outcome, rest, still_open),
+            body=summary(outcome, rest, still_open, risk),
             comments=comments or None,
             commit_id=workspace.head_sha,
         )

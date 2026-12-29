@@ -45,6 +45,14 @@ pytestmark = pytest.mark.integration
 
 Factory = async_sessionmaker[AsyncSession]
 BASE = "/api/v1/code-reviews"
+NIGHTLY = {
+    "enabled": False,
+    "startTime": "02:00",
+    "notifyTime": "09:00",
+    "recipientIds": [],
+    "repoIds": [],
+    "parts": 1,
+}
 
 
 async def _repo(factory: Factory, org_id: uuid.UUID) -> uuid.UUID:
@@ -219,6 +227,10 @@ async def test_reviewers_are_validated_and_shown_on_the_repo(
     rows = (await client.get("/api/v1/settings/repos", headers=owner)).json()
     assert rows[0]["primaryReviewerId"] == str(dev)
     assert rows[0]["secondaryReviewerId"] == str(org.owner_id)
+    extra = {"primaryReviewerId": str(dev), "secondApproval": True, "riskPaths": [" app/core/ "]}
+    assert (await client.put(url, json=extra, headers=owner)).status_code == 200
+    rows = (await client.get("/api/v1/settings/repos", headers=owner)).json()
+    assert (rows[0]["secondApproval"], rows[0]["riskPaths"]) == (True, ["app/core/"])
 
 
 async def test_settings_round_trip(client: AsyncClient, org: SeededOrg) -> None:
@@ -226,12 +238,19 @@ async def test_settings_round_trip(client: AsyncClient, org: SeededOrg) -> None:
     assert (await client.get(f"{BASE}/settings", headers=headers)).json() == {
         "busyLimit": 3,
         "depth": "deep",
+        "nightly": NIGHTLY,
     }
-    saved = {"busyLimit": 5, "depth": "standard"}
+    nightly = {**NIGHTLY, "enabled": True, "recipientIds": [str(org.owner_id)], "parts": 2}
+    saved = {"busyLimit": 5, "depth": "standard", "nightly": nightly}
     assert (await client.put(f"{BASE}/settings", json=saved, headers=headers)).status_code == 200
     assert (await client.get(f"{BASE}/settings", headers=headers)).json() == saved
     bad = await client.put(f"{BASE}/settings", json={"busyLimit": 0}, headers=headers)
     assert bad.status_code == 422
+    # Nobody to tell, and somebody from another org.
+    for people in ([], [str(uuid.uuid4())]):
+        body = {**saved, "nightly": {**nightly, "recipientIds": people}}
+        resp = await client.put(f"{BASE}/settings", json=body, headers=headers)
+        assert resp.status_code == 400
 
 
 async def test_load_counts_prs_and_buds_in_development(

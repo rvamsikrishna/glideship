@@ -55,7 +55,13 @@ def pr_label(pr: PullRequest) -> str:
 
 
 def review_requested(
-    db: AsyncSession, pr: PullRequest, reviewer_id: uuid.UUID, *, again: bool, ai_failed: bool
+    db: AsyncSession,
+    pr: PullRequest,
+    reviewer_id: uuid.UUID,
+    *,
+    again: bool,
+    ai_failed: bool,
+    approvals: int = 1,
 ) -> Notice:
     """Tell a reviewer that a pull request is waiting for them."""
     label = pr_label(pr)
@@ -68,6 +74,8 @@ def review_requested(
         if ai_failed
         else ". The automated review is done."
     )
+    if approvals > 1:
+        message += " It's a high-risk change, so two people have to approve it."
     return _stage(
         db, pr, reviewer_id, NotificationType.REVIEW_REQUESTED, f"Review {label}", message
     )
@@ -76,19 +84,27 @@ def review_requested(
 def no_reviewer(db: AsyncSession, pr: PullRequest, owner_id: uuid.UUID, reason: str) -> Notice:
     """Tell the BUD's owner that nobody could be asked to review."""
     label = pr_label(pr)
-    message = f"Nobody could be asked to review {label}. {reason}"
+    message = f"{label} needs a reviewer you'll have to find. {reason}"
     return _stage(
-        db, pr, owner_id, NotificationType.REVIEW_UPDATE, f"{label} has no reviewer", message
+        db, pr, owner_id, NotificationType.REVIEW_UPDATE, f"{label} needs a reviewer", message
     )
 
 
-def merged_unapproved(db: AsyncSession, pr: PullRequest, owner_id: uuid.UUID) -> Notice:
+def merged_too_soon(
+    db: AsyncSession, pr: PullRequest, owner_id: uuid.UUID, *, approvals: int, open_problems: int
+) -> Notice:
     """Tell the BUD's owner why it stays in code review after the merge."""
     label = pr_label(pr)
-    message = (
-        f"{label} was merged without its reviewer's approval, so the BUD stays in code review. "
-        "Ask for the approval on GitHub, or move it on with a reason."
-    )
+    steps: list[str] = []
+    if approvals:
+        count = "an approval" if approvals == 1 else f"{approvals} approvals"
+        steps.append(f"It still needs {count} on GitHub.")
+    if open_problems:
+        found = "One important problem is"
+        if open_problems > 1:
+            found = f"{open_problems} important problems are"
+        steps.append(f"{found} still open, to fix or to close with a reason on the BUD.")
+    message = f"{label} was merged, but its BUD stays in code review. {' '.join(steps)}"
     return _stage(
-        db, pr, owner_id, NotificationType.REVIEW_UPDATE, f"{label} needs an approval", message
+        db, pr, owner_id, NotificationType.REVIEW_UPDATE, f"{label} isn't ready yet", message
     )

@@ -23,17 +23,20 @@ from app.models.bud import BUDDocument, BUDStatus
 from app.models.bud_agent_task import BUDAgentTask
 from app.models.organization import AIProvider, Organization
 from app.models.pull_request import PullRequest
+from app.models.tracked_repository import TrackedRepository
 from app.repositories.bud import BUDRepository
 from app.repositories.bud_agent_task import BUDAgentTaskRepository
+from app.repositories.pr_review_finding import PRReviewFindingRepository
 from app.repositories.pr_review_run import PRReviewRunRepository
 from app.repositories.pull_request import PullRequestRepository
 from app.services.agent_phase_support import phase_unsupported_reason
 from app.services.bud_agent_trigger import create_agent_task_for_stage
 from app.services.bud_repo_paths import confirmed_repo_paths, resolve_confirmed_repos
 from app.services.bud_timeline import record_event
-from app.services.code_review.approval import approval_states
-from app.services.code_review.assignment import assign_reviewer
-from app.services.code_review.notices import merged_unapproved
+from app.services.code_review.approval import approval_state
+from app.services.code_review.assignment import assign_reviewers
+from app.services.code_review.notices import merged_too_soon
+from app.services.code_review.risk import ensure_risk
 
 logger = structlog.get_logger(__name__)
 
@@ -102,24 +105,46 @@ async def after_ai_review(
     await ask_people(db, org_id, bud_id, ai_failed=failed)
 
 
-async def report_unapproved_merge(db: AsyncSession, pr: PullRequest) -> None:
-    """Tell the BUD's owner when a merge without approval is what holds it in review."""
+async def note_merged_risk(db: AsyncSession, pr: PullRequest) -> None:
+    """Judge commits merged before a review read them, where the level decides anything."""
+    repo = await db.get(TrackedRepository, pr.repo_id) if pr.repo_id else None
+    org = await db.get(Organization, pr.org_id)
+    if repo is not None and repo.second_approval and org is not None:
+        await ensure_risk(db, org, pr)
+
+
+async def report_early_merge(db: AsyncSession, pr: PullRequest) -> None:
+    """Tell the BUD's owner when a merged pull request is what holds it in review."""
     if pr.bud_id is None:
         return
     bud = await BUDRepository(db, org_id=pr.org_id).get_by_id(pr.bud_id)
     if bud is None or bud.status != BUDStatus.CODE_REVIEW:
         return
-    if (await approval_states(db, pr.org_id, [pr]))[pr.id].satisfied:
+    repo = await db.get(TrackedRepository, pr.repo_id) if pr.repo_id else None
+    state = approval_state(pr, repo)
+    holding = await PRReviewFindingRepository(db, org_id=pr.org_id).holding([pr.id])
+    open_problems = len(holding.get(pr.id, []))
+    approvals = 0 if state.satisfied else state.needed - state.given
+    if not approvals and not open_problems:
         return
     await record_event(
         db,
         pr.org_id,
         bud.id,
-        "merged_without_approval",
-        detail={"pr_number": pr.github_pr_number, "html_url": pr.html_url},
+        "merged_without_approval" if approvals else "merged_with_problems",
+        detail={
+            "pr_number": pr.github_pr_number,
+            "html_url": pr.html_url,
+            "approvals": approvals,
+            "open_problems": open_problems,
+        },
     )
     owner = bud.assignee_id or pr.author_user_id
-    notice = merged_unapproved(db, pr, owner) if owner else None
+    notice = (
+        merged_too_soon(db, pr, owner, approvals=approvals, open_problems=open_problems)
+        if owner
+        else None
+    )
     await db.commit()
     if notice is not None:
         notice.send()
@@ -145,7 +170,7 @@ async def _head_moved(db: AsyncSession, org_id: uuid.UUID, bud_id: uuid.UUID) ->
 async def ask_people(
     db: AsyncSession, org_id: uuid.UUID, bud_id: uuid.UUID, *, ai_failed: bool
 ) -> None:
-    """Ask a reviewer for each open pull request on the BUD."""
+    """Ask reviewers for each open pull request on the BUD."""
     org = await db.get(Organization, org_id)
     if org is None:
         return
@@ -156,7 +181,10 @@ async def ask_people(
         run = latest.get(pr_id)
         unread = ai_failed or run is None or run.status == "failed"
         try:
-            await assign_reviewer(db, org, pr_id, ai_failed=unread)
+            pr = await db.get(PullRequest, pr_id)
+            if pr is not None:
+                await ensure_risk(db, org, pr)
+            await assign_reviewers(db, org, pr_id, ai_failed=unread)
         except Exception:
             await db.rollback()
             await db.refresh(org)

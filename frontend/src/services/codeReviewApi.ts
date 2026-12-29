@@ -16,12 +16,15 @@
 import api from '@/services/api'
 import type {
   CodeReviewSettings,
+  NightlyReview,
+  OpenProblem,
   PersonReviewProgress,
   PullRequestReview,
   RepoReviewers,
   ReviewerOption,
   ReviewMiss,
   ReviewPerson,
+  RiskLevel,
   TeamReviewOverview,
 } from '@/types/codeReview'
 
@@ -66,4 +69,28 @@ export async function fetchReviewMisses(): Promise<ReviewMiss[]> {
 
 export async function decideReviewMiss(missId: string, confirmed: boolean): Promise<void> {
   await api.post(`${BASE}/misses/${missId}/decide`, { confirmed })
+}
+
+export async function changeRisk(pullRequestId: string, level: RiskLevel, reason: string): Promise<void> {
+  await api.put(`${BASE}/pull-requests/${pullRequestId}/risk`, { level, reason })
+}
+
+export async function fetchOpenProblems(budId: string): Promise<OpenProblem[]> {
+  return (await api.get<OpenProblem[]>(`${BASE}/buds/${budId}/open-problems`)).data
+}
+
+export async function closeProblem(problemId: string, reason: string): Promise<void> {
+  await api.post(`${BASE}/open-problems/${problemId}/close`, { reason })
+}
+
+export async function fetchNightlyReview(): Promise<NightlyReview> {
+  return (await api.get<NightlyReview>(`${BASE}/nightly`)).data
+}
+
+export async function pickUpNightlyProblem(problemId: string): Promise<{ bug_id: string; bug_number: number }> {
+  return (await api.post<{ bug_id: string; bug_number: number }>(`${BASE}/nightly/${problemId}/pick-up`)).data
+}
+
+export async function dismissNightlyProblem(problemId: string, reason: string): Promise<void> {
+  await api.post(`${BASE}/nightly/${problemId}/dismiss`, { reason })
 }

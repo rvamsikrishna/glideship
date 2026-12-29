@@ -58,9 +58,12 @@ BUG = {
 }
 
 
-def finds(*findings: dict[str, Any]) -> AgentScript:
-    """A reviewer that reports ``findings``."""
-    return AgentScript.ok(json.dumps({"findings": list(findings)}))
+def finds(*findings: dict[str, Any], risk: str | None = None) -> AgentScript:
+    """A reviewer that reports ``findings``, and how risky the change is if asked."""
+    answer: dict[str, Any] = {"findings": list(findings)}
+    if risk:
+        answer["risk"] = {"level": risk, "reason": "Refunds go out wrong"}
+    return AgentScript.ok(json.dumps(answer))
 
 
 def votes(verdict: str) -> AgentScript:
@@ -203,11 +206,11 @@ async def build_scene(
     return scene
 
 
-def script_review(claude: FakeClaudeRunner, *, fixed: str = "fixed") -> None:
-    """The correctness reviewer reports the bug, the others nothing; verifiers agree."""
+def script_review(claude: FakeClaudeRunner, *, fixed: str = "fixed", clean: bool = False) -> None:
+    """The correctness reviewer reports the bug unless ``clean``; verifiers agree."""
     claude.when(VERIFIER, votes("confirmed"))
     claude.when(FOLLOW_UP, votes(fixed))
-    claude.when("You look for code that does the wrong thing.", finds(BUG))
+    claude.when("You look for code that does the wrong thing.", finds() if clean else finds(BUG))
     claude.when(FINDER, finds())
     # The testing stage's own agent, once the BUD gets there.
     claude.when("generating structured test cases", AgentScript.ok("{}"))

@@ -15,7 +15,7 @@
 """Independent verifiers vote on every report; only what most confirm is posted."""
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -53,8 +53,11 @@ async def verify_findings(
     *,
     verifiers: int,
     stats: ReviewStats,
+    prompt: Callable[[str, str, str], str] = verifier_prompt,
 ) -> list[Finding]:
     """The candidates that most verifiers confirmed, with the severity they agreed on.
+
+    ``prompt`` words the verifier's job, given its angle, the brief and the reports' path.
 
     Raises :class:`ReviewError` when a batch got no answer at all: posting
     unchecked reports, or quietly dropping them, would both be wrong.
@@ -65,7 +68,7 @@ async def verify_findings(
         path = write_material(workspace, f"reports-{number + 1}.txt", _describe(batch))
         for voter in range(verifiers):
             angle = VERIFIER_ANGLES[voter % len(VERIFIER_ANGLES)]
-            prompts.append((f"verify:{number}:{voter}", verifier_prompt(angle, brief, path)))
+            prompts.append((f"verify:{number}:{voter}", prompt(angle, brief, path)))
     answers = await gather_named(pool, prompts, expect="verdicts")
     stats.verifiers = verifiers
     stats.failed_verifiers = sum(1 for answer in answers.values() if answer is None)

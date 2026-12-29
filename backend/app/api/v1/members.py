@@ -59,6 +59,7 @@ from app.services.member_credentials import (
     send_credentials_slack,
     set_temporary_password,
 )
+from app.services.nightly_review.recipients import repoint_recipient
 from app.services.role_grants import (
     assert_can_assign_role,
     assert_can_manage_member,
@@ -609,6 +610,7 @@ async def merge_members(
     # The same for their reviews, and the repositories they review.
     await PRReviewAssignmentRepository(db, org_id=org.id).repoint_reviewer(source.id, target.id)
     await PRReviewFindingRepository(db, org_id=org.id).repoint_reviewer(source.id, target.id)
+    repoint_recipient(org, source.id, target.id)
 
     # 2. Rebind every email source owned (primary + aliases) onto target.
     # Force-overwrite any prior conflicting row so a stale alias from an

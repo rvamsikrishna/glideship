@@ -32,10 +32,17 @@ from app.models.pr_review_finding import (
     PRReviewFinding,
 )
 from app.models.pull_request import PullRequest
+from app.models.tracked_repository import TrackedRepository
 from app.repositories.pr_review_assignment import PRReviewAssignmentRepository
 from app.repositories.pr_review_finding import PRReviewFindingRepository
 from app.schemas.github import GitHubComment, GitHubReview, GitHubReviewThread
-from app.services.code_review.approval import clear_approval, may_approve, record_approval
+from app.services.code_review.approval import (
+    approval_state,
+    clear_approval,
+    may_approve,
+    record_approval,
+    withdraw_approval,
+)
 from app.services.code_review.comments import MARKER
 
 logger = structlog.get_logger(__name__)
@@ -62,28 +69,31 @@ async def note_review(
         return
     state = review.state.upper()
     now = datetime.now(UTC)
-    assignment = await PRReviewAssignmentRepository(db, org_id=pr.org_id).for_pr(pr.id)
+    repo = await db.get(TrackedRepository, pr.repo_id) if pr.repo_id else None
     counts = await may_approve(db, pr, reviewer_id)
-    if assignment is not None:
-        if assignment.reviewer_id == reviewer_id and assignment.first_response_at is None:
-            assignment.first_response_at = now
-        # Someone else's approval ends the wait too.
-        answered = state in _DECISIONS and assignment.reviewer_id == reviewer_id
-        if answered or (state == _APPROVED and counts):
-            assignment.completed_at = now
     if state == _APPROVED and counts:
         record_approval(pr, reviewer_id, review.commit_id)
     elif state == _CHANGES_REQUESTED and counts:
-        clear_approval(pr)
+        if approval_state(pr, repo).needed > 1:
+            # Without this person's approval it can't move on, so the other one can stand.
+            withdraw_approval(pr, reviewer_id)
+        else:
+            clear_approval(pr)
+    # Enough approvals end the wait for everyone, whoever gave them.
+    settled = state == _APPROVED and counts and approval_state(pr, repo).approved
+    for assignment in await PRReviewAssignmentRepository(db, org_id=pr.org_id).for_pr(pr.id):
+        if assignment.reviewer_id == reviewer_id:
+            assignment.first_response_at = assignment.first_response_at or now
+            if state in _DECISIONS:
+                assignment.completed_at = now
+        elif settled and assignment.completed_at is None:
+            assignment.completed_at = now
     await db.flush()
 
 
 def note_dismissed(pr: PullRequest, reviewer_id: uuid.UUID | None) -> bool:
     """Withdraw the approval if the review dismissed on GitHub was the one that gave it."""
-    if pr.approved_by_user_id is None or pr.approved_by_user_id != reviewer_id:
-        return False
-    clear_approval(pr)
-    return True
+    return reviewer_id is not None and withdraw_approval(pr, reviewer_id)
 
 
 async def note_comment(
@@ -130,7 +140,8 @@ async def note_thread(
     """Record that a conversation was resolved, or opened again.
 
     Resolved after new commits means fixed; resolved on the commit it was raised
-    on means the author turned it down.
+    on means the author turned it down, and the last reply in the conversation
+    is taken as the reason.
     """
     findings = await PRReviewFindingRepository(db, org_id=pr.org_id).in_thread(
         pr.id,
@@ -141,8 +152,24 @@ async def note_thread(
         if not resolved:
             finding.status = FindingStatus.OPEN.value
             finding.resolved_at = None
+            finding.resolution_note = None
+            finding.resolved_by_id = None
         elif finding.status == FindingStatus.OPEN.value:
             moved = finding.head_sha != pr.head_sha
             finding.status = (FindingStatus.FIXED if moved else FindingStatus.DISMISSED).value
             finding.resolved_at = datetime.now(UTC)
+            if not moved:
+                finding.resolution_note = _last_reply(thread)
     await db.flush()
+
+
+def _last_reply(thread: GitHubReviewThread) -> str | None:
+    """The last thing a person wrote under the first comment, if anyone did."""
+    replies = [
+        text
+        for comment in thread.comments[1:]
+        if comment.user is not None
+        and not comment.user.login.endswith("[bot]")
+        and (text := (comment.body or "").strip())
+    ]
+    return replies[-1][:2000] if replies else None

@@ -147,6 +147,18 @@ class PullRequest(BaseModel):
     )
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # A second person's approval, for high-risk changes in repositories that ask for two.
+    second_approved_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    second_approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    second_approved_sha: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # How bad a mistake here would be ("low", "medium" or "high"), and the detail
+    # behind it. Both are written by ``code_review/risk.py`` only.
+    risk_level: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    risk: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     metadata_: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     def __repr__(self) -> str:

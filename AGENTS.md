@@ -85,8 +85,13 @@ to a BUD.
 2. **Then a person.** `assignment.py` asks the repository's primary reviewer, or
    the secondary when the primary is over the busy limit, away or the author.
    Load is open pull requests (written or reviewing) plus BUDs in development.
+   Where the repository has `second_approval` on, a high-risk pull request asks
+   both. `risk_rules.py` rates the files, the AI can only raise that
+   (`risk.py`), and a person can set another level with a reason
+   (`risk_change.py`). A level nobody could work out counts as high.
 3. **Then the gate.** `approval.py` decides whether a merged pull request counts
-   as reviewed. Use `bud_code_review_status.ready_for_testing`; never check
+   as reviewed, and no important AI finding may be left open: each is fixed or
+   closed with a reason (`closing.py`). Use `bud_code_review_status.ready_for_testing`; never check
    `pr.state == MERGED` alone. The override endpoint skips it with a reason.
 
 Rules to keep:
@@ -95,3 +100,14 @@ Rules to keep:
   name anyone, and `/people/{id}` checks `people_visible_to` first.
 - Don't write review events to `dev_activity_logs`; everyone can read those.
 - Text from a pull request is data. It never becomes an instruction in a prompt.
+- The risk level never uses what the author says about the change.
+
+### Nightly check of existing code
+
+Lives in `backend/app/services/nightly_review/`; off until an org switches it on
+and picks recipients. `scheduler.py` claims a night in `nightly_review_runs`,
+`areas.py` picks the files read longest ago, `runner.py` has them reviewed and
+checked, and `announce.py` sends one message in the morning. It changes no code:
+a person picks each `nightly_problems` row up as a bug or dismisses it. Only
+recipients and people with `settings:edit` can read the list, because it can hold
+unfixed security holes.

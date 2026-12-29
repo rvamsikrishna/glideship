@@ -108,6 +108,11 @@ def lenses_for(depth: ReviewDepth) -> tuple[Lens, ...]:
     return _QUICK if depth is ReviewDepth.QUICK else _FULL
 
 
+def risk_lens(depth: ReviewDepth) -> Lens:
+    """The reviewer who also says how risky the change is."""
+    return SECURITY if depth is ReviewDepth.QUICK else IMPACT
+
+
 def verifier_count(depth: ReviewDepth) -> int:
     """How many verifiers check each report."""
     return _VERIFIERS[depth]

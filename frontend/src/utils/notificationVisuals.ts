@@ -55,6 +55,7 @@ const VISUALS: Record<NotificationType, NotificationVisual> = {
   board_due: { icon: 'mdi-calendar-clock-outline', tone: 'warning' },
   review_requested: { icon: 'mdi-account-eye-outline', tone: 'warning' },
   review_update: { icon: 'mdi-source-pull', tone: 'info' },
+  nightly_problems: { icon: 'mdi-weather-night', tone: 'warning' },
 }
 
 const FALLBACK: NotificationVisual = { icon: 'mdi-bell-outline', tone: 'neutral' }

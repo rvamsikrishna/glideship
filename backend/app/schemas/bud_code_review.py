@@ -96,15 +96,24 @@ class CodeReviewRepoStatus(BaseModel):
     comment_count: int
     total_comment_count: int = 0
     resolved_comment_count: int = 0
-    # Whether merging needs a reviewer's approval of the merged commit, and has it.
+    pull_request_id: uuid.UUID | None = None
+    # "low" | "medium" | "high", or None before the change was read.
+    risk_level: str | None = None
+    risk_reason: str | None = None
+    # Important AI findings neither fixed nor closed with a reason. They hold the BUD.
+    open_problems: int = 0
+    # Whether merging needs approval of the merged commit, and has all it needs.
     approval_required: bool = False
+    approvals_needed: int = 0
+    approvals_given: int = 0
     approved: bool = False
     approved_by: str | None = None
     changes_requested: bool = False
+    # Whoever is still to approve; two names joined for a high-risk change.
     reviewer_name: str | None = None
     reviewer_slot: str | None = None
     reviewer_reason: str | None = None
-    # Why nobody could be asked, when the repo has reviewers but none is free to.
+    # Why too few people could be asked, when the repo has reviewers.
     no_reviewer_reason: str | None = None
     # "running" | "completed" | "failed" | "superseded", or None before the first.
     ai_review: str | None = None

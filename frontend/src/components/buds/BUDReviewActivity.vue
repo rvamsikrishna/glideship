@@ -24,6 +24,7 @@
         <div class="review__head">
           <a :href="pr.pr_url" target="_blank" rel="noopener">{{ pr.repo_name }} #{{ pr.pr_number }}</a>
           <span class="review__title">{{ pr.pr_title }}</span>
+          <AppTag v-if="pr.risk_level" :color="RISK[pr.risk_level].color">{{ RISK[pr.risk_level].label }}</AppTag>
           <AppTag :color="pr.approved_at ? 'success' : undefined">{{ stateOf(pr) }}</AppTag>
         </div>
         <div class="review__line">{{ aiLine(pr) }} · {{ findingsText(pr.findings) }}</div>
@@ -40,7 +41,7 @@ import { ref, watch } from 'vue'
 import AppTag from '@/components/common/AppTag.vue'
 import { fetchBudReviews } from '@/services/codeReviewApi'
 import type { PullRequestReview } from '@/types/codeReview'
-import { findingsText, formatHours, hoursBetween } from '@/utils/codeReview'
+import { findingsText, formatHours, hoursBetween, RISK } from '@/utils/codeReview'
 import { plural } from '@/utils/format'
 
 const props = defineProps<{ budId: string }>()

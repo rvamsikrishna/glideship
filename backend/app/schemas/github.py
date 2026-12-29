@@ -110,6 +110,9 @@ class GitHubReviewThreadComment(BaseModel):
     id: int
     path: str | None = None
     line: int | None = None
+    # A reply says why a problem was turned down.
+    body: str | None = None
+    user: GitHubUser | None = None
 
 
 class GitHubReviewThread(BaseModel):

@@ -27,7 +27,7 @@ from app.models.pr_review_finding import FindingSeverity
 from app.models.pull_request import PRReviewStatus, PRState, PullRequest
 from app.models.tracked_repository import TrackedRepository
 from app.services.code_review.approval import approval_state, note_new_commits, record_approval
-from app.services.code_review.assignment import Candidate, choose
+from app.services.code_review.candidates import Candidate, choose
 from app.services.code_review.comments import MARKER, safe_text
 from app.services.code_review.findings import (
     hold_back,

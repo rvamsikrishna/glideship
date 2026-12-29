@@ -81,8 +81,7 @@ async def _runs(scene: ReviewScene) -> list[tuple[int, str, int]]:
 async def _assignment(scene: ReviewScene) -> PRReviewAssignment:
     async with scene.factory() as db:
         repo = PRReviewAssignmentRepository(db, org_id=scene.org_id)
-        row = await repo.for_pr((await scene.pr()).id)
-        assert row is not None
+        (row,) = await repo.for_pr((await scene.pr()).id)
         return row
 
 
@@ -135,7 +134,7 @@ async def test_from_opened_to_testing(scene: ReviewScene, stage_claude: FakeClau
 async def test_a_merge_without_approval_waits_for_it(
     scene: ReviewScene, stage_claude: FakeClaudeRunner
 ) -> None:
-    script_review(stage_claude)
+    script_review(stage_claude, clean=True)
     sha = scene.push(FIXED)
     await scene.pull_request_event("opened", sha)
     await scene.pull_request_event("closed", sha, merged=True)
@@ -155,7 +154,7 @@ async def test_a_merge_without_approval_waits_for_it(
 async def test_an_approval_does_not_cover_later_commits(
     scene: ReviewScene, stage_claude: FakeClaudeRunner
 ) -> None:
-    script_review(stage_claude)
+    script_review(stage_claude, clean=True)
     first = scene.push(FIXED)
     await scene.pull_request_event("opened", first)
     await scene.review("rita-gh", "approved", first)
@@ -170,7 +169,7 @@ async def test_an_approval_does_not_cover_later_commits(
 async def test_an_approval_survives_a_push_that_leaves_the_change_alone(
     scene: ReviewScene, stage_claude: FakeClaudeRunner
 ) -> None:
-    script_review(stage_claude)
+    script_review(stage_claude, clean=True)
     first = scene.push(FIXED)
     await scene.pull_request_event("opened", first)
     await scene.review("rita-gh", "approved", first)
@@ -206,7 +205,7 @@ async def test_reports_the_verifiers_reject_are_not_posted(
 async def test_a_persons_comment_is_tracked_until_its_thread_is_settled(
     scene: ReviewScene, stage_claude: FakeClaudeRunner
 ) -> None:
-    script_review(stage_claude)
+    script_review(stage_claude, clean=True)
     sha = scene.push(FIXED)
     await scene.pull_request_event("opened", sha)
     pull = {"number": 7}
@@ -266,7 +265,7 @@ async def test_a_failed_fetch_is_recorded_and_not_tried_forever(
     scene: ReviewScene, stage_claude: FakeClaudeRunner
 ) -> None:
     """The commit never arrives, so it stays newer than the last review."""
-    script_review(stage_claude)
+    script_review(stage_claude, clean=True)
     first = scene.push(FIXED)
     await scene.pull_request_event("opened", first)
     git(scene.git.origin, "branch", "-D", scene.branch)
@@ -282,7 +281,7 @@ async def test_a_failed_fetch_is_recorded_and_not_tried_forever(
 async def test_the_secondary_reviews_when_the_primary_wrote_it(
     scene: ReviewScene, stage_claude: FakeClaudeRunner
 ) -> None:
-    script_review(stage_claude)
+    script_review(stage_claude, clean=True)
     async with scene.factory() as db:
         repo = await db.get(TrackedRepository, scene.repo_id)
         assert repo is not None

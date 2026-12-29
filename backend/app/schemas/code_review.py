@@ -15,12 +15,35 @@
 """Settings and responses for reviewers, review progress and missed bugs."""
 
 import uuid
-from datetime import datetime
-from typing import Literal
+from datetime import date, datetime, time
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, field_serializer
 
+from app.services.code_review.risk_rules import RiskLevel
 from app.services.code_review.types import ReviewDepth
+
+
+class NightlyReviewSettings(BaseModel):
+    """The nightly review of code already in the repositories. Times are the org's own."""
+
+    enabled: bool = False
+    start_time: time = Field(default=time(2, 0), alias="startTime")
+    # Told in the morning, not in the middle of the night when it finishes.
+    notify_time: time = Field(default=time(9, 0), alias="notifyTime")
+    recipient_ids: list[uuid.UUID] = Field(
+        default_factory=list, max_length=20, alias="recipientIds"
+    )
+    # Empty for every repository.
+    repo_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500, alias="repoIds")
+    # How many parts of the code to read each night. Each is one paid review.
+    parts: int = Field(default=1, ge=1, le=10)
+
+    model_config = {"populate_by_name": True}
+
+    @field_serializer("start_time", "notify_time")
+    def _clock(self, value: time) -> str:
+        return value.strftime("%H:%M")
 
 
 class CodeReviewSettings(BaseModel):
@@ -30,15 +53,23 @@ class CodeReviewSettings(BaseModel):
     # as busy, so the repository's secondary reviewer is asked instead.
     busy_limit: int = Field(default=3, ge=1, le=20, alias="busyLimit")
     depth: ReviewDepth = ReviewDepth.DEEP
+    nightly: NightlyReviewSettings = Field(default_factory=NightlyReviewSettings)
 
     model_config = {"populate_by_name": True}
 
 
+RiskPath = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
 class RepoReviewersUpdate(BaseModel):
-    """Who reviews a repository. ``None`` clears a slot."""
+    """Who reviews a repository, and what needs extra care. ``None`` clears a slot."""
 
     primary_reviewer_id: uuid.UUID | None = Field(default=None, alias="primaryReviewerId")
     secondary_reviewer_id: uuid.UUID | None = Field(default=None, alias="secondaryReviewerId")
+    # High-risk pull requests need two approvals instead of one.
+    second_approval: bool = Field(default=False, alias="secondApproval")
+    # Files, folders or "*" patterns that always count as high risk.
+    risk_paths: list[RiskPath] = Field(default_factory=list, max_length=50, alias="riskPaths")
 
     model_config = {"populate_by_name": True}
 
@@ -72,6 +103,7 @@ class PullRequestReviewRead(BaseModel):
     pr_title: str
     repo_name: str
     pr_state: str
+    risk_level: str | None = None
     author_name: str
     opened_at: datetime
     ai_rounds: int
@@ -173,3 +205,76 @@ class MissDecision(BaseModel):
     """Whether the review really should have caught the bug."""
 
     confirmed: bool
+
+
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)]
+
+
+class RiskUpdate(BaseModel):
+    """A person's own judgement of a pull request's risk."""
+
+    level: RiskLevel
+    reason: Reason
+
+
+class ProblemClose(BaseModel):
+    """Why a problem doesn't need fixing."""
+
+    reason: Reason
+
+
+class OpenProblemRead(BaseModel):
+    """An important AI finding that holds its BUD in code review."""
+
+    id: uuid.UUID
+    pr_number: int
+    pr_url: str
+    repo_name: str
+    file: str
+    line: int | None = None
+    title: str
+    body: str
+    # The conversation was resolved on GitHub, but nobody said why.
+    closed_without_reason: bool
+
+
+class NightlyProblemRead(BaseModel):
+    """A problem the nightly review found in existing code."""
+
+    id: uuid.UUID
+    repo_name: str
+    file: str
+    line: int | None = None
+    # The line on GitHub, at the commit that was read.
+    url: str | None = None
+    category: str
+    title: str
+    body: str
+    created_at: datetime
+
+
+class NightlyRunRead(BaseModel):
+    """What the nightly review last read, and how that went."""
+
+    night: date
+    repo_name: str
+    area: str
+    file_count: int
+    status: str
+    found_count: int
+    error: str | None = None
+
+
+class NightlyReviewRead(BaseModel):
+    """What waits for a decision. Empty for people who aren't on the list for it."""
+
+    can_decide: bool
+    problems: list[NightlyProblemRead] = Field(default_factory=list)
+    last_runs: list[NightlyRunRead] = Field(default_factory=list)
+
+
+class NightlyPickUpRead(BaseModel):
+    """The bug made from a problem someone took on."""
+
+    bug_id: uuid.UUID
+    bug_number: int

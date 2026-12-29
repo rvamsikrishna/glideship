@@ -18,6 +18,7 @@ import uuid
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 from app.models.pr_review_finding import FindingSeverity
 
@@ -182,3 +183,5 @@ class ReviewOutcome:
     round: int
     automation_test_plan: str = ""
     manual_test_plan: str = ""
+    # The answer of the reviewer who judged the risk, read by ``risk.py``.
+    risk: dict[str, Any] | None = None

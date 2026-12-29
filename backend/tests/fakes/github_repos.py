@@ -74,6 +74,8 @@ class RepoRoutes:
         self.reviews: list[dict[str, Any]] = []
         # ``(repo, pull number, login)`` for each reviewer asked.
         self.review_requests: list[tuple[str, int, str]] = []
+        # ``(pull number, comment id, text)`` for each answer in a conversation.
+        self.replies: list[tuple[int, int, str]] = []
         self._pr_numbers = itertools.count(1)
         self._review_ids = itertools.count(9001)
 
@@ -117,6 +119,10 @@ class RepoRoutes:
             return json_response(201, {"number": number})
         if match := re.fullmatch(r"/pulls/(\d+)/reviews/(\d+)/comments", rest):
             return json_response(200, self._review_comments(int(match.group(2))))
+        if match := re.fullmatch(r"/pulls/(\d+)/comments/(\d+)/replies", rest):
+            text = request_json(request)["body"]
+            self.replies.append((int(match.group(1)), int(match.group(2)), text))
+            return json_response(201, {"id": 1})
         if match := re.fullmatch(r"/pulls/(\d+)", rest):
             diff = self.pr_diffs.get((key, int(match.group(1))))
             if diff is not None:

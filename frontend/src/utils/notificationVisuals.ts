@@ -53,6 +53,9 @@ const VISUALS: Record<NotificationType, NotificationVisual> = {
   board_handover_returned: { icon: 'mdi-keyboard-return', tone: 'warning' },
   board_handover_delivered: { icon: 'mdi-check-all', tone: 'success' },
   board_due: { icon: 'mdi-calendar-clock-outline', tone: 'warning' },
+  review_requested: { icon: 'mdi-account-eye-outline', tone: 'warning' },
+  review_update: { icon: 'mdi-source-pull', tone: 'info' },
+  nightly_problems: { icon: 'mdi-weather-night', tone: 'warning' },
 }
 
 const FALLBACK: NotificationVisual = { icon: 'mdi-bell-outline', tone: 'neutral' }

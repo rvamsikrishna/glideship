@@ -173,6 +173,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'toggle-select': [repo: RepoInfo]
   'edit-branches': [repo: RepoInfo]
+  'edit-reviewers': [repo: RepoInfo]
   'toggle-status': [repo: RepoInfo]
   'request-remove': [repo: RepoInfo]
 }>()
@@ -208,6 +209,7 @@ function onEditBranches(): void {
 
 function onMenuSelect(id: RepoRowMenuId): void {
   if (id === 'edit-branches') emit('edit-branches', props.repo)
+  else if (id === 'edit-reviewers') emit('edit-reviewers', props.repo)
   else if (id === 'toggle-status') emit('toggle-status', props.repo)
   else if (id === 'remove') emit('request-remove', props.repo)
 }

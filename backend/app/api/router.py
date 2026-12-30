@@ -47,6 +47,8 @@ from app.api.v1.bug_attachments import router as bug_attachments_router
 from app.api.v1.bug_comments import router as bug_comments_router
 from app.api.v1.bugs import router as bugs_router
 from app.api.v1.claude import router as claude_router
+from app.api.v1.code_review_decisions import router as code_review_decisions_router
+from app.api.v1.code_reviews import router as code_reviews_router
 from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.design_system import router as design_system_router
 from app.api.v1.features import router as features_router
@@ -147,6 +149,8 @@ engineering_router.include_router(bud_origin_router, prefix="/api/v1/buds")
 engineering_router.include_router(bugs_router, prefix="/api/v1/bugs")
 engineering_router.include_router(bug_comments_router, prefix="/api/v1/bugs")
 engineering_router.include_router(bug_attachments_router, prefix="/api/v1/bugs")
+engineering_router.include_router(code_reviews_router, prefix="/api/v1/code-reviews")
+engineering_router.include_router(code_review_decisions_router, prefix="/api/v1/code-reviews")
 engineering_router.include_router(dashboard_router, prefix="/api/v1/dashboard")
 engineering_router.include_router(design_system_router, prefix="/api/v1/design-systems")
 engineering_router.include_router(features_router, prefix="/api/v1/features")

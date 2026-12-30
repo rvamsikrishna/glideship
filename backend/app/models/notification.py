@@ -52,6 +52,9 @@ class NotificationType(StrEnum):
     BOARD_HANDOVER_RETURNED = "board_handover_returned"
     BOARD_HANDOVER_DELIVERED = "board_handover_delivered"
     BOARD_DUE = "board_due"
+    REVIEW_REQUESTED = "review_requested"
+    REVIEW_UPDATE = "review_update"
+    NIGHTLY_PROBLEMS = "nightly_problems"
 
 
 class Notification(BaseModel):

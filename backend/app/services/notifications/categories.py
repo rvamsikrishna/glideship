@@ -60,6 +60,8 @@ class NotificationCategory(StrEnum):
     BOARD_DUE_REMINDERS = "board_due_reminders"
     DAILY_FOLLOWUPS = "daily_followups"
     APPRAISAL_REMINDERS = "appraisal_reminders"
+    CODE_REVIEWS = "code_reviews"
+    NIGHTLY_REVIEW = "nightly_review"
 
 
 @dataclass(frozen=True)
@@ -150,6 +152,20 @@ NOTIFICATION_CATEGORIES: tuple[CategoryDef, ...] = (
         label="Appraisal reminders",
         description="Check-ins ready, and feedback or reviews coming due. Counts and dates only.",
         group="Appraisals",
+    ),
+    CategoryDef(
+        category=NotificationCategory.CODE_REVIEWS,
+        label="Code reviews",
+        description="Pull requests waiting for your review, and news on the ones you wrote.",
+        group="Your work",
+        required_permission=WORKSPACE_ENGINEERING,
+    ),
+    CategoryDef(
+        category=NotificationCategory.NIGHTLY_REVIEW,
+        label="Nightly code check",
+        description="Older problems found in existing code, if you're on the list for them.",
+        group="Your work",
+        required_permission=WORKSPACE_ENGINEERING,
     ),
 )
 

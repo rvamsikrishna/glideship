@@ -19,7 +19,7 @@
   owns add/scan/timeline in one section: progress is rendered inline
   per row + a single cross-repo finalization strip, replacing the old
   separate ScanTimelineSection card. The page only hosts the card and
-  the branch-mapping dialog.
+  the branch-mapping and reviewers dialogs.
 -->
 <template>
   <AppPage
@@ -42,7 +42,10 @@
         :repos="settingsStore.repos"
         :branches="branches"
         @edit-branches="onEditBranches"
+        @edit-reviewers="reviewersRepo = $event"
       />
+
+      <CodeReviewSettingsCard />
 
       <SettingsScanTuning />
 
@@ -55,6 +58,12 @@
       @saved="branchSavedSnackbar = true"
     />
 
+    <RepoReviewersDialog
+      :repo="reviewersRepo"
+      @close="reviewersRepo = null"
+      @saved="onReviewersSaved"
+    />
+
     <v-snackbar
       v-model="branchSavedSnackbar"
       color="success"
@@ -62,6 +71,14 @@
       location="bottom right"
     >
       Branch mapping saved.
+    </v-snackbar>
+    <v-snackbar
+      v-model="reviewersSavedSnackbar"
+      color="success"
+      timeout="2500"
+      location="bottom right"
+    >
+      Reviewers saved.
     </v-snackbar>
   </AppPage>
 </template>
@@ -76,6 +93,8 @@ import { useDeploymentMode } from '@/composables/useDeploymentMode'
 import { useRepoBranches } from '@/composables/useRepoBranches'
 import RepoList from '@/components/settings/code/RepoList.vue'
 import RepoBranchMappingDialog from '@/components/settings/code/RepoBranchMappingDialog.vue'
+import CodeReviewSettingsCard from '@/components/settings/code/CodeReviewSettingsCard.vue'
+import RepoReviewersDialog from '@/components/settings/code/RepoReviewersDialog.vue'
 import DangerZone from '@/components/settings/code/DangerZone.vue'
 import SettingsScanTuning from './SettingsScanTuning.vue'
 import type { RepoInfo } from '@/types'
@@ -85,6 +104,8 @@ const scanStore = useReposcanV2ScansStore()
 const { loadMode, loadDeployKey } = useDeploymentMode()
 const branches = useRepoBranches()
 const branchSavedSnackbar = ref(false)
+const reviewersRepo = ref<RepoInfo | null>(null)
+const reviewersSavedSnackbar = ref(false)
 
 // Idempotent session-level lookups in parallel with the repo fetch.
 // fetchConnections() pulls budStages.uatEnabled (rows + dialog hide UAT
@@ -103,6 +124,11 @@ onMounted(() => {
 onUnmounted(() => {
   scanStore.pausePolling()
 })
+
+function onReviewersSaved(): void {
+  reviewersSavedSnackbar.value = true
+  void settingsStore.fetchRepos()
+}
 
 function onEditBranches(repo: RepoInfo): void {
   void branches.open(repo)

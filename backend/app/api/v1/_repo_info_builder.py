@@ -112,6 +112,12 @@ def build_repo_info(
         "uatBranch": repo.uat_branch,
         "hasUncommittedChanges": has_dirty,
         "githubRepo": repo.github_repo_full_name,
+        "primaryReviewerId": str(repo.primary_reviewer_id) if repo.primary_reviewer_id else None,
+        "secondaryReviewerId": (
+            str(repo.secondary_reviewer_id) if repo.secondary_reviewer_id else None
+        ),
+        "secondApproval": bool(repo.second_approval),
+        "riskPaths": repo.risk_paths or [],
     }
 
     # The list endpoint signals "I want the full chip set" by passing

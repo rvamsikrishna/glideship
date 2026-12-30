@@ -96,6 +96,31 @@ const ROWS: Record<string, Row> = {
     primary: [...actor(e.actor_name), text('updated'), section(formatSection(String(d?.section ?? '')))],
   }),
   all_prs_merged: () => ({ primary: [text('All PRs merged — ready for testing')] }),
+  reviewer_assigned: (_e, d) => ({
+    primary: [text('Asked'), ...actor(str(d?.reviewer_name)), text(`to review PR #${str(d?.pr_number)}`)],
+    meta: d?.reason ? [text(String(d.reason))] : [],
+  }),
+  reviewer_not_found: (_e, d) => ({
+    primary: [text(`Nobody could be asked to review PR #${str(d?.pr_number)}`)],
+    meta: d?.reason ? [text(String(d.reason))] : [],
+  }),
+  merged_without_approval: (_e, d) => ({
+    primary: [text(`PR #${str(d?.pr_number)} was merged without approval, so the BUD stays in code review`)],
+  }),
+  merged_with_problems: (_e, d) => ({
+    primary: [text(`PR #${str(d?.pr_number)} was merged with important problems open, so the BUD stays in code review`)],
+  }),
+  problem_closed: (e, d) => ({
+    primary: [...actor(e.actor_name), text(`closed "${str(d?.title)}" on PR #${str(d?.pr_number)} without a fix`)],
+    meta: reason(d),
+  }),
+  risk_changed: (e, d) => ({
+    primary: [
+      ...actor(e.actor_name),
+      text(`set the risk of PR #${str(d?.pr_number)} to ${str(d?.to)}${d?.from ? ` (was ${str(d.from)})` : ''}`),
+    ],
+    meta: reason(d),
+  }),
   estimate_generated: (_e, d) => ({
     primary: [
       text(`AI estimated PROD by ${formatShortDate(d?.prod_p70 as string | null | undefined)}`),

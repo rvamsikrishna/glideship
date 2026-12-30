@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import structlog
-from httpx import AsyncClient, HTTPStatusError
+from httpx import AsyncClient, HTTPError, HTTPStatusError
 
 logger = structlog.get_logger(__name__)
 
@@ -83,6 +83,7 @@ class GitHubClient:
         pr_number: int,
         body: str,
         comments: list[dict[str, Any]] | None = None,
+        commit_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Post a review with inline comments on a PR.
 
@@ -104,6 +105,8 @@ class GitHubClient:
             pr_number: PR number.
             body: Review summary text.
             comments: List of inline comments with path, line, body.
+            commit_id: The commit the line numbers belong to. Without it GitHub
+                reads them against the newest commit, which may have moved on.
 
         Returns:
             GitHub API response dict, or None on failure.
@@ -112,6 +115,8 @@ class GitHubClient:
         payload: dict[str, Any] = {"body": body, "event": "COMMENT"}
         if comments:
             payload["comments"] = comments
+        if commit_id:
+            payload["commit_id"] = commit_id
 
         async with AsyncClient(timeout=30) as client:
             try:
@@ -436,6 +441,19 @@ class GitHubClient:
                     review_id=review_id,
                 )
                 return []
+
+    async def get_pr_diff(self, owner_repo: str, pr_number: int) -> str | None:
+        """The pull request's unified diff, or ``None`` when GitHub won't give it."""
+        url = f"{_BASE_URL}/repos/{owner_repo}/pulls/{pr_number}"
+        headers = {**self._headers, "Accept": "application/vnd.github.v3.diff"}
+        async with AsyncClient(timeout=30) as client:
+            try:
+                resp = await client.get(url, headers=headers)
+                resp.raise_for_status()
+            except HTTPError:
+                logger.warning("github_get_pr_diff_failed", pr_number=pr_number, exc_info=True)
+                return None
+            return resp.text
 
     async def get_pr_commits(
         self,

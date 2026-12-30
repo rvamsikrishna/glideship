@@ -251,6 +251,8 @@
         </div>
       </div>
 
+      <BUDReviewActivity :bud-id="budId" />
+
       <!-- Activity Timeline — collapsible, for power users -->
       <v-expansion-panels v-if="activities.length > 0" variant="accordion" class="activity-accordion">
         <v-expansion-panel>
@@ -290,6 +292,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import BUDImpactedReposDialog from '@/components/buds/BUDImpactedReposDialog.vue'
+import BUDReviewActivity from '@/components/buds/BUDReviewActivity.vue'
 import AppMonogram from '@/components/common/AppMonogram.vue'
 import { useBudActivity } from '@/composables/useBudActivity'
 import { useSettingsStore } from '@/stores/settings'

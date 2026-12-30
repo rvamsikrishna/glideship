@@ -39,6 +39,7 @@ from typing import Any
 import structlog
 
 from app.models.user import UserRole
+from app.schemas.code_review import CodeReviewSettings
 from app.schemas.settings import (
     BUDStageSettings,
     BugAttachmentSettings,
@@ -272,6 +273,26 @@ def get_bug_attachment_settings(
             action="falling back to defaults — fix this org's config JSONB",
         )
         return DEFAULT_BUG_ATTACHMENT_SETTINGS
+
+
+def get_code_review_settings(org_config: dict[str, Any] | None) -> CodeReviewSettings:
+    """Resolve code review settings from an organization config dict.
+
+    The only reader of ``org.config["code_review"]``. A corrupt section falls
+    back to the defaults: a settings typo must not stop reviews.
+
+    Args:
+        org_config: The raw ``organization.config`` JSONB dict, or None.
+
+    Returns:
+        A ``CodeReviewSettings`` with all fields populated.
+    """
+    raw = (org_config or {}).get("code_review") or {}
+    try:
+        return CodeReviewSettings(**raw)
+    except Exception as exc:
+        logger.error("code_review_settings_invalid", error=str(exc))
+        return CodeReviewSettings()
 
 
 def get_phase_order(org_config: dict[str, Any] | None) -> list[str]:

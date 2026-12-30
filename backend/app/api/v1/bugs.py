@@ -44,6 +44,7 @@ from app.schemas.bug import (
 from app.services.bug_bud_from_feature import relink_bud_after_feature_change
 from app.services.bug_linker import embed_and_link_bug
 from app.services.bug_testing_gate import check_bug_threshold
+from app.services.code_review.misses import check_for_miss
 from app.services.org_members import assert_new_assignee_in_org
 from app.services.sp_qa import award_qa_sp_on_bug_status
 
@@ -313,6 +314,7 @@ async def update_bug(
     # bug, penalise a rejected one. Best-effort + deduped inside the service.
     if "status" in update:
         await award_qa_sp_on_bug_status(db, bug, BugStatus(bug.status))
+        await check_for_miss(db, bug)
 
     return await bug_to_read(db, bug, current_user.org_id)
 

@@ -34,6 +34,7 @@
 import { computed, ref } from 'vue'
 import { useBUDStore } from '@/stores/bud'
 import { resultSavesSettled } from '@/stores/manualResultSaves'
+import { isReviewDone } from '@/utils/codeReview'
 import type { BUDDocument } from '@/types'
 
 /** What a stage change reads from the BUD it moves: a full BUD, or a board's list item. */
@@ -177,17 +178,15 @@ export function useBudStatusTransitions(hooks: BudStatusHooks) {
     }
 
     // Manual advance code_review → testing:
-    //   - If every impacted repo already has a merged PR, there's nothing to
-    //     "override" — the code is approved on GitHub and we just advance
+    //   - If every impacted repo's PR is merged, and approved where the repo
+    //     has reviewers, there's nothing to "override" and we just advance
     //     straight through, same outcome as the webhook auto-transition.
-    //   - Otherwise the user is bypassing PR merges (e.g. docs-only change
+    //   - Otherwise the user is bypassing review (e.g. docs-only change
     //     or unusual workflow), so we still prompt for a reason so the
     //     bypass is recorded on the timeline.
     if (bud.status === 'code_review' && newStatus === 'testing') {
       const { repos } = await budStore.fetchCodeReviewStatus(bud.id)
-      const allMerged = repos.length > 0
-        && repos.every(r => r.pr_state === 'merged')
-      if (!allMerged) {
+      if (!repos.length || !repos.every(isReviewDone)) {
         pendingOverrideStatus.value = newStatus
         overrideReasonText.value = ''
         overrideReasonDialog.value = true

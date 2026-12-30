@@ -19,6 +19,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Enum,
     ForeignKey,
@@ -27,7 +28,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import BaseModel
@@ -146,6 +147,24 @@ class TrackedRepository(BaseModel):
     )
     tech_stack: Mapped[str | None] = mapped_column(String(50), nullable=True)
     db_flavor: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # Who reviews this repo's pull requests: the primary, or the secondary
+    # when the primary is busy, away or the author.
+    primary_reviewer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    secondary_reviewer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    # High-risk pull requests need two approvals.
+    second_approval: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # Paths this team always treats as high risk, on top of the built-in rules.
+    risk_paths: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
 
     def __repr__(self) -> str:
         return f"<TrackedRepository(name={self.name!r}, status={self.status})>"

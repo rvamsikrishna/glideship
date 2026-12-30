@@ -16,7 +16,7 @@
 
 Centralizes the "when should BUD auto-advance?" state machine:
 - All impacted repos have PRs → development → code_review
-- All PRs merged → code_review → testing
+- All PRs merged and approved → code_review → testing
 
 Reusable by webhook handlers, manual sync, or cron jobs.
 """
@@ -235,9 +235,9 @@ async def check_all_repos_have_prs(
             detail={"from": "development", "to": "code_review", "auto": True},
         )
 
-        from app.services.bud_agent_trigger import create_agent_task_for_stage
+        from app.services.code_review.trigger import start_code_review
 
-        await create_agent_task_for_stage(bud, "code_review", org_id, db)
+        await start_code_review(db, org_id, bud)
         # Estimation deferred — triggers after code review completes (agent_result_handlers)
         logger.info("auto_transition_to_code_review", bud_id=str(bud.id))
 
@@ -247,7 +247,7 @@ async def check_all_prs_merged(
     org_id: uuid.UUID,
     bud_id: uuid.UUID,
 ) -> None:
-    """Auto-transition to testing if every impacted repo has a merged PR.
+    """Auto-transition to testing if every impacted repo has a reviewed, merged PR.
 
     Uses the same per-repo priority collapse as ``get_pr_status_summary``
     (OPEN > MERGED > CLOSED), so that historical closed-without-merging
@@ -255,11 +255,11 @@ async def check_all_prs_merged(
     A BUD with 14 closed PRs and 1 merged PR on the same repo should
     auto-advance just like a clean single-PR BUD.
 
-    Code review correctness is delegated entirely to GitHub PR reviews +
-    merges — merging a PR is the human signal that the change has been
-    reviewed and approved. No LLM gate between code_review and testing.
+    A merged PR also needs its reviewer's approval of what was merged, when the
+    repository has reviewers (see ``code_review/approval.py``). No LLM gate
+    between code_review and testing.
     """
-    from app.services.bud_code_review_status import get_pr_status_summary
+    from app.services.bud_code_review_status import get_pr_status_summary, ready_for_testing
 
     bud_repo = BUDRepository(db, org_id=org_id)
     bud = await bud_repo.get_by_id(bud_id)
@@ -267,10 +267,8 @@ async def check_all_prs_merged(
         return
 
     repo_statuses = await get_pr_status_summary(db, org_id, bud)
-    if not repo_statuses:
-        return  # no impacted repos — override is the only path forward
-    if not all(r["pr_state"] == "merged" for r in repo_statuses):
-        return  # at least one impacted repo hasn't landed yet
+    if not ready_for_testing(repo_statuses):
+        return  # not all merged and approved; override is the way around
 
     bud.status = BUDStatus.TESTING
 

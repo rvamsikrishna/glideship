@@ -70,7 +70,12 @@ class RepoRoutes:
         self.pulls: dict[tuple[str, int], dict[str, Any]] = {}
         self.pr_commits: dict[tuple[str, int], list[str]] = {}
         self.pr_files: dict[tuple[str, int], list[str]] = {}
+        self.pr_diffs: dict[tuple[str, int], str] = {}
         self.reviews: list[dict[str, Any]] = []
+        # ``(repo, pull number, login)`` for each reviewer asked.
+        self.review_requests: list[tuple[str, int, str]] = []
+        # ``(pull number, comment id, text)`` for each answer in a conversation.
+        self.replies: list[tuple[int, int, str]] = []
         self._pr_numbers = itertools.count(1)
         self._review_ids = itertools.count(9001)
 
@@ -107,7 +112,28 @@ class RepoRoutes:
             return json_response(200, self._list_pulls(key, request.url.params))
         if match := re.fullmatch(r"/pulls/(\d+)/(commits|files|reviews)", rest):
             return self._pull_detail(request, key, int(match.group(1)), match.group(2))
+        if match := re.fullmatch(r"/pulls/(\d+)/requested_reviewers", rest):
+            number = int(match.group(1))
+            logins = request_json(request).get("reviewers", [])
+            self.review_requests.extend((key, number, login) for login in logins)
+            return json_response(201, {"number": number})
+        if match := re.fullmatch(r"/pulls/(\d+)/reviews/(\d+)/comments", rest):
+            return json_response(200, self._review_comments(int(match.group(2))))
+        if match := re.fullmatch(r"/pulls/(\d+)/comments/(\d+)/replies", rest):
+            text = request_json(request)["body"]
+            self.replies.append((int(match.group(1)), int(match.group(2)), text))
+            return json_response(201, {"id": 1})
+        if match := re.fullmatch(r"/pulls/(\d+)", rest):
+            diff = self.pr_diffs.get((key, int(match.group(1))))
+            if diff is not None:
+                return httpx.Response(200, text=diff)
         return json_response(404, {"message": "Not Found"})
+
+    def _review_comments(self, review_id: int) -> list[dict[str, Any]]:
+        """A posted review's inline comments, with the ids GitHub gives them."""
+        review = next((r for r in self.reviews if r["id"] == review_id), {})
+        comments = review.get("comments") or []
+        return [{"id": review_id * 100 + i, **c} for i, c in enumerate(comments, start=1)]
 
     def _pull_detail(
         self, request: httpx.Request, key: str, number: int, kind: str

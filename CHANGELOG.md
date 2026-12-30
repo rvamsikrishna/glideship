@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Code review workflow** — each repository can have a primary and a secondary reviewer (Settings → Code). Every pull request on a BUD gets an AI review first, with comments on GitHub, then the primary reviewer is asked, or the secondary when the primary is busy, away or wrote it. A BUD moves to testing once its pull requests are approved and merged, or with a recorded reason.
+- **Stronger AI review** — specialist reviewers read the change in a checkout of the pull request, other reviewers try to disprove each problem before it is posted, and every push is reviewed again against what was found before. The depth is a setting.
+- **Review insights** — review times and findings on the BUD, team totals on Learnings, bugs that may have got past review for someone to confirm, and each person's own progress, which only they and their manager can open.
+- **Risk levels** — every pull request is rated low, medium or high from what it touches, and the AI reviewer can raise that. A repository can ask for two approvals on high-risk changes (off by default) and list its own high-risk paths. Anyone but the author can change a level, with a reason.
+- **No loose ends** — a BUD stays in code review until every important problem the AI found is fixed, or closed with a reason.
+- **Nightly check of existing code** — off by default. Each night the AI reads one part of a repository, and the people chosen in Settings → Code get what it found on Slack and in Glideship, to pick up as a bug or dismiss.
+
 - **Backlash two-player game** — server-authoritative tactical matches with turn-timeout autoplay, animated captures, rematches, Slack and in-app challenges, live spectators, named watcher counts, and crowd encouragements.
 
 ## [0.1.0] - 2026-05-11

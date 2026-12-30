@@ -88,7 +88,7 @@ async def test_gate_blocks_when_todos_remain(fake_db: AsyncMock) -> None:
     """PR-on-every-repo but remaining TODOs > 0 → no transition.
 
     Also asserts the gate-blocked path has no side effects: a future
-    regression that moved ``record_event`` or ``create_agent_task_for_stage``
+    regression that moved ``record_event`` or ``start_code_review``
     above the gate would silently mis-report a status change. Asserting
     both mocks were never called pins the "block means block" contract.
     """
@@ -100,22 +100,22 @@ async def test_gate_blocks_when_todos_remain(fake_db: AsyncMock) -> None:
 
     p1, p2, p3 = _patch_repos(repo_ids_with_prs={repo_id}, remaining_todos=2)
     record_event_mock = AsyncMock()
-    create_agent_task_mock = AsyncMock()
+    start_review_mock = AsyncMock()
     with (
         p1,
         p2,
         p3,
         patch("app.services.pr_auto_transition.record_event", record_event_mock),
         patch(
-            "app.services.bud_agent_trigger.create_agent_task_for_stage",
-            create_agent_task_mock,
+            "app.services.code_review.trigger.start_code_review",
+            start_review_mock,
         ),
     ):
         await check_all_repos_have_prs(fake_db, uuid.uuid4(), bud)
 
     assert bud.status is BUDStatus.DEVELOPMENT, "remaining TODOs must hold the BUD in development"
     record_event_mock.assert_not_awaited()
-    create_agent_task_mock.assert_not_awaited()
+    start_review_mock.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -128,7 +128,7 @@ async def test_gate_passes_when_all_todos_completed(fake_db: AsyncMock) -> None:
     )
 
     p1, p2, p3 = _patch_repos(repo_ids_with_prs={repo_id}, remaining_todos=0)
-    # The transition path also fires record_event and create_agent_task_for_stage;
+    # The transition path also fires record_event and start_code_review;
     # stub them so the test doesn't try to write to a real DB / job queue.
     with (
         p1,
@@ -136,7 +136,7 @@ async def test_gate_passes_when_all_todos_completed(fake_db: AsyncMock) -> None:
         p3,
         patch("app.services.pr_auto_transition.record_event", AsyncMock()),
         patch(
-            "app.services.bud_agent_trigger.create_agent_task_for_stage",
+            "app.services.code_review.trigger.start_code_review",
             AsyncMock(),
         ),
     ):

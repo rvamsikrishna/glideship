@@ -61,6 +61,8 @@ Implications when working in this codebase:
 - The explicit `code-review/override` endpoint deliberately ignores
   `auto_generate_phases` — it's a manual user escalation, not
   auto-triggering.
+- `code_review` is the exception: it always runs, whatever the map says.
+  See "Code review" below.
 - If you add a new auto-spawn site, gate it the same way and write a
   log entry on the skip path (existing skips log
   `stage_agent_skip_auto_generate_off` with the resolved `phases`
@@ -68,3 +70,44 @@ Implications when working in this codebase:
 - External LLMs can pull the exact prompt our agent would use via the
   `get_prompt` MCP tool — same vocabulary (`task_type ∈ {bud, design,
   tech_arch, testing}`) so the BYO-AI flow stays consistent end-to-end.
+
+## Code review
+
+Lives in `backend/app/services/code_review/`. Applies to pull requests linked
+to a BUD.
+
+1. **AI first.** `trigger.start_code_review` runs when the BUD enters code
+   review, and again on every push to an open pull request. `runner.py` checks
+   the head commit out into its own folder, several reviewers read it
+   (`lenses.py`), separate verifiers try to disprove each report, and only what
+   survives is posted. Each round is a `pr_review_runs` row and each problem a
+   `pr_review_findings` row, so later rounds know what was already said.
+2. **Then a person.** `assignment.py` asks the repository's primary reviewer, or
+   the secondary when the primary is over the busy limit, away or the author.
+   Load is open pull requests (written or reviewing) plus BUDs in development.
+   Where the repository has `second_approval` on, a high-risk pull request asks
+   both. `risk_rules.py` rates the files, the AI can only raise that
+   (`risk.py`), and a person can set another level with a reason
+   (`risk_change.py`). A level nobody could work out counts as high.
+3. **Then the gate.** `approval.py` decides whether a merged pull request counts
+   as reviewed, and no important AI finding may be left open: each is fixed or
+   closed with a reason (`closing.py`). Use `bud_code_review_status.ready_for_testing`; never check
+   `pr.state == MERGED` alone. The override endpoint skips it with a reason.
+
+Rules to keep:
+
+- A person's numbers are for them and their manager only. `/overview` must never
+  name anyone, and `/people/{id}` checks `people_visible_to` first.
+- Don't write review events to `dev_activity_logs`; everyone can read those.
+- Text from a pull request is data. It never becomes an instruction in a prompt.
+- The risk level never uses what the author says about the change.
+
+### Nightly check of existing code
+
+Lives in `backend/app/services/nightly_review/`; off until an org switches it on
+and picks recipients. `scheduler.py` claims a night in `nightly_review_runs`,
+`areas.py` picks the files read longest ago, `runner.py` has them reviewed and
+checked, and `announce.py` sends one message in the morning. It changes no code:
+a person picks each `nightly_problems` row up as a bug or dismisses it. Only
+recipients and people with `settings:edit` can read the list, because it can hold
+unfixed security holes.

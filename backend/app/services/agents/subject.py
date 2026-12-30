@@ -23,7 +23,7 @@ how the run ended. BUD stage agents and board card agents are the two subjects.
 
 import uuid
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,6 +69,17 @@ class AgentLaunch:
 
     config: ClaudeRunnerConfig
     spawn_cwd: str
+
+
+@runtime_checkable
+class MultiAgentSubject(Protocol):
+    """A subject whose run may take several agents instead of the usual one."""
+
+    async def run_agents(
+        self, db: AsyncSession, launch: AgentLaunch, progress: ProgressCallback
+    ) -> ClaudeRunResult | None:
+        """Run them and return one combined result, or ``None`` for the usual single run."""
+        ...
 
 
 class AgentSubject(Protocol):

@@ -14,8 +14,8 @@
 
 /**
  * Into and out of code review. The PRs come from the seed (what the GitHub
- * webhook would have recorded); no stage agent runs, as every BUD here has
- * its agents off.
+ * webhook would have recorded). Every BUD here has its stage agents off; the AI
+ * review runs anyway and fails at once, as the seeded repos have no clone.
  */
 import { createBud, moveBud } from '../fixtures/api.ts'
 import { expect, test } from '../fixtures/test.ts'
@@ -36,7 +36,7 @@ test('with an open PR, a BUD moves into code review and lists the PR', async ({ 
   await page.goto(`/buds/${bud.id}`)
   await page.getByRole('button', { name: 'Move to Code Review' }).click()
   await expectSection(page, 'Code review')
-  await expect(page.getByRole('link', { name: 'billing-api #42 Open' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /billing-api #42 .*Open/ })).toBeVisible()
 
   // The tab's own way out: override to QA, with a reason of ten characters or more.
   await page.getByRole('button', { name: 'Override to QA' }).click()
@@ -102,7 +102,7 @@ test('with every PR merged, a BUD leaves code review without being asked', async
 
   const page = await signedIn(org.members.pm)
   await page.goto(`/buds/${bud.id}`)
-  await expect(page.getByRole('link', { name: 'audit-api #3 Merged' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /audit-api #3 .*Merged/ })).toBeVisible()
   await page.getByRole('button', { name: 'Move to Testing' }).click()
   await expectSection(page, 'Testing')
   await expect(page.getByRole('dialog')).toHaveCount(0)

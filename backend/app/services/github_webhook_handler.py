@@ -46,7 +46,11 @@ from app.services.code_review.tracking import (
     note_review,
     note_thread,
 )
-from app.services.code_review.trigger import report_unapproved_merge, start_code_review
+from app.services.code_review.trigger import (
+    note_merged_risk,
+    report_early_merge,
+    start_code_review,
+)
 from app.services.identity_resolution import resolve_canonical_user
 from app.services.org_settings import is_uat_enabled
 from app.services.pr_auto_transition import (
@@ -257,6 +261,7 @@ async def _handle_pr_closed(
         pr.merge_commit_sha = pr_data.merge_commit_sha
 
     if pr.bud_id and is_merged:
+        await note_merged_risk(db, pr)
         await record_event(
             db,
             org_id,
@@ -281,7 +286,7 @@ async def _handle_pr_closed(
 
     await db.commit()
     if is_merged:
-        await report_unapproved_merge(db, pr)
+        await report_early_merge(db, pr)
 
     if pr.bud_id:
         from app.services.event_bus import publish
@@ -838,6 +843,9 @@ async def _handle_review_thread(
         return
     await note_thread(db, pr, thread, resolved=resolved)
     await db.commit()
+    if resolved:
+        # A merged BUD may have been waiting for this conversation only.
+        await check_all_prs_merged(db, org_id, pr.bud_id)
 
     thread_comment_ids = {c.id for c in thread.comments}
     thread_locations = {(c.path or "", c.line or 0) for c in thread.comments if c.path is not None}

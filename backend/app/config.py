@@ -25,6 +25,7 @@ from app.config_appraisals import AppraisalsConfig
 from app.config_boards import BoardsConfig
 from app.config_bud_agents import BudAgentConfig
 from app.config_followups import FollowupsConfig
+from app.config_nightly_review import NightlyReviewConfig
 
 
 class DatabaseConfig(BaseSettings):
@@ -425,6 +426,7 @@ class Settings(BaseSettings):
     ws: WebSocketConfig = WebSocketConfig()
     boards: BoardsConfig = BoardsConfig()
     followups: FollowupsConfig = FollowupsConfig()
+    nightly_review: NightlyReviewConfig = NightlyReviewConfig()
     appraisals: AppraisalsConfig = AppraisalsConfig()
     bud_agents: BudAgentConfig = BudAgentConfig()
     colyseus: ColyseusConfig = ColyseusConfig()

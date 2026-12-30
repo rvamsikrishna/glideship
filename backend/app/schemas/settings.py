@@ -583,6 +583,8 @@ class RepoInfo(BaseModel):
     db_flavor: str | None = Field(None, alias="dbFlavor")
     primary_reviewer_id: str | None = Field(None, alias="primaryReviewerId")
     secondary_reviewer_id: str | None = Field(None, alias="secondaryReviewerId")
+    second_approval: bool = Field(False, alias="secondApproval")
+    risk_paths: list[str] = Field(default_factory=list, alias="riskPaths")
 
     model_config = {"populate_by_name": True}
 

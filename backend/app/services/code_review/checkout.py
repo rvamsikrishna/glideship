@@ -91,14 +91,9 @@ async def fetch_commits(target: ReviewTarget) -> tuple[str, str]:
             repo,
             timeout=_FETCH_TIMEOUT,
         )
-    base_ref = f"refs/remotes/origin/{target.base_branch}"
-    await git(
-        ["fetch", "--no-tags", "origin", f"+refs/heads/{target.base_branch}:{base_ref}"],
-        repo,
-        timeout=_FETCH_TIMEOUT,
-    )
+    base_tip = await fetch_branch(repo, target.base_branch)
     head = await git(["rev-parse", "--verify", f"{head_ref}^{{commit}}"], repo)
-    base = await git(["merge-base", base_ref, head], repo)
+    base = await git(["merge-base", base_tip, head], repo)
     return head, base
 
 
@@ -116,14 +111,25 @@ async def commit_exists(repo_path: str, sha: str) -> bool:
     return await _try_git(["cat-file", "-e", f"{sha}^{{commit}}"], repo_path) is not None
 
 
-async def add_checkout(target: ReviewTarget, head: str) -> Path:
+async def fetch_branch(repo_path: str, branch: str) -> str:
+    """Fetch a branch; return the commit it points at."""
+    ref = f"refs/remotes/origin/{branch}"
+    await git(
+        ["fetch", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}"],
+        repo_path,
+        timeout=_FETCH_TIMEOUT,
+    )
+    return await git(["rev-parse", "--verify", f"{ref}^{{commit}}"], repo_path)
+
+
+async def add_checkout(repo_path: str, name: str, head: str) -> Path:
     """A detached worktree of ``head``, unique to this run."""
-    await prepare_worktrees_dir(target.repo_path)
-    path = worktree_path(target.repo_path, f"review-{target.number}-{uuid.uuid4().hex[:8]}")
+    await prepare_worktrees_dir(repo_path)
+    path = worktree_path(repo_path, f"review-{name}-{uuid.uuid4().hex[:8]}")
     path.parent.mkdir(parents=True, exist_ok=True)
     await git(
         [*_SAFE_CHECKOUT, "worktree", "add", "--detach", str(path), head],
-        target.repo_path,
+        repo_path,
         timeout=_FETCH_TIMEOUT,
     )
     return path

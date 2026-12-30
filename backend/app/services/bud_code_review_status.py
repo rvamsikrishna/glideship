@@ -20,6 +20,7 @@ decide whether to show the Override CTA.
 """
 
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +30,7 @@ from app.models.bud_agent_task import AgentTaskStatus
 from app.models.pull_request import PRReviewStatus, PRState, PullRequest
 from app.repositories.bud_agent_task import BUDAgentTaskRepository
 from app.repositories.pr_review_assignment import PRReviewAssignmentRepository
+from app.repositories.pr_review_finding import PRReviewFindingRepository
 from app.repositories.pr_review_run import PRReviewRunRepository
 from app.repositories.pull_request import PullRequestRepository
 from app.schemas.bud_code_review import (
@@ -37,7 +39,12 @@ from app.schemas.bud_code_review import (
     TASK_FAILED_MESSAGE,
     CodeReviewRunStatus,
 )
-from app.services.code_review.approval import NO_REVIEWER_KEY, approval_states
+from app.services.code_review.approval import (
+    NO_REVIEWER_KEY,
+    approval_states,
+    current_approvers,
+)
+from app.services.code_review.risk import risk_text
 
 # task_type used by ``create_agent_task_for_stage`` for the code-review
 # stage skill. Mirrors the value stored on ``BUDAgentTask.task_type``.
@@ -150,10 +157,15 @@ async def get_pr_status_summary(
 
 
 def ready_for_testing(repo_statuses: list[dict[str, Any]]) -> bool:
-    """Whether every impacted repo's PR is merged, with the approval it needs."""
+    """Whether every impacted repo's PR is merged and nothing about it is left to settle.
+
+    It has the approvals it needs, and every important problem the AI found was
+    fixed or closed with a reason.
+    """
     return bool(repo_statuses) and all(
         row["pr_state"] == PRState.MERGED.value
         and (row["approved"] or not row["approval_required"])
+        and not row["open_problems"]
         for row in repo_statuses
     )
 
@@ -167,34 +179,50 @@ async def _review_fields(
     assignment_repo = PRReviewAssignmentRepository(db, org_id=org_id)
     assignments = await assignment_repo.by_pr(ids)
     runs = await PRReviewRunRepository(db, org_id=org_id).latest_by_pr(ids)
+    holding = await PRReviewFindingRepository(db, org_id=org_id).holding(ids)
+    approvers = {pr.id: [who for who in current_approvers(pr) if who] for pr in prs}
     names = await assignment_repo.names(
-        {a.reviewer_id for a in assignments.values() if a.reviewer_id}
-        | {pr.approved_by_user_id for pr in prs if pr.approved_by_user_id}
+        {a.reviewer_id for asked in assignments.values() for a in asked if a.reviewer_id}
+        | {who for given in approvers.values() for who in given}
     )
     fields: dict[uuid.UUID, dict[str, Any]] = {}
     for pr in prs:
-        assignment = assignments.get(pr.id)
+        state = states[pr.id]
         run = runs.get(pr.id)
+        # Whoever hasn't approved yet, out of as many people as are needed.
+        waiting = [
+            a
+            for a in assignments.get(pr.id, [])
+            if a.place <= max(state.needed, 1)
+            and a.reviewer_id in names
+            and a.reviewer_id not in approvers[pr.id]
+        ]
+        missing = (pr.metadata_ or {}).get(NO_REVIEWER_KEY)
         fields[pr.id] = {
-            "approval_required": states[pr.id].required,
-            "approved": states[pr.id].approved,
-            "approved_by": names.get(pr.approved_by_user_id) if pr.approved_by_user_id else None,
+            "pull_request_id": pr.id,
+            "risk_level": pr.risk_level,
+            "risk_reason": risk_text(pr),
+            "open_problems": len(holding.get(pr.id, [])),
+            "approval_required": state.required,
+            "approvals_needed": state.needed,
+            "approvals_given": state.given,
+            "approved": state.approved,
+            "approved_by": _listed(names[who] for who in approvers[pr.id] if who in names),
             "changes_requested": pr.review_status == PRReviewStatus.CHANGES_REQUESTED,
-            "reviewer_name": (
-                names.get(assignment.reviewer_id)
-                if assignment and assignment.reviewer_id
-                else None
-            ),
-            "reviewer_slot": assignment.slot if assignment else None,
-            "reviewer_reason": assignment.reason if assignment else None,
-            "no_reviewer_reason": (
-                (pr.metadata_ or {}).get(NO_REVIEWER_KEY) if assignment is None else None
-            ),
+            "reviewer_name": _listed(names[a.reviewer_id] for a in waiting if a.reviewer_id),
+            "reviewer_slot": waiting[0].slot if len(waiting) == 1 else None,
+            "reviewer_reason": "; ".join(a.reason for a in waiting) or None,
+            "no_reviewer_reason": missing if not state.approved else None,
             "ai_review": run.status if run else None,
             "ai_findings": run.posted_count if run else 0,
             "ai_error": run.error if run else None,
         }
     return fields
+
+
+def _listed(names: Iterable[str]) -> str | None:
+    """ "Rita and Sam", or ``None`` for nobody."""
+    return " and ".join(names) or None
 
 
 async def get_last_run_status(

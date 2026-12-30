@@ -109,6 +109,15 @@ class OrganizationRepository(BaseRepository[Organization]):
         )
         return [(row[0], row[1], row[2]) for row in result.all()]
 
+    async def list_with_config_section(
+        self, key: str
+    ) -> list[tuple[uuid.UUID, dict[str, Any] | None]]:
+        """``(id, config)`` of every org that has saved something under ``key``."""
+        result = await self._db.execute(
+            select(Organization.id, Organization.config).where(Organization.config.has_key(key))
+        )
+        return [(row[0], row[1]) for row in result.all()]
+
     async def get_slack_bot_token(self, org_id: uuid.UUID) -> str | None:
         """Return the (still-encrypted) Slack bot token for an org, or None."""
         result = await self._db.execute(

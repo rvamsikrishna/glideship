@@ -15,13 +15,15 @@
 import { describe, expect, it } from 'vitest'
 import type { CodeReviewRepoStatus } from '@/types'
 import {
-  aiReviewText, findingsText, formatHours, hoursBetween, isReviewDone, lacksApproval, reviewerText,
+  aiReviewText, codePlace, findingsText, formatHours, hoursBetween, isReviewDone, lacksApproval, reviewerText,
 } from './codeReview'
 
 function repo(over: Partial<CodeReviewRepoStatus>): CodeReviewRepoStatus {
   return {
     repo_id: 'r', repo_name: 'api', pr_number: 7, pr_state: 'open', pr_url: 'u', comment_count: 0,
     total_comment_count: 0, resolved_comment_count: 0, approval_required: true, approved: false,
+    pull_request_id: 'p', risk_level: null, risk_reason: null, open_problems: 0, approvals_needed: 1,
+    approvals_given: 0,
     approved_by: null, changes_requested: false, reviewer_name: null, reviewer_slot: null,
     reviewer_reason: null, no_reviewer_reason: null, ai_review: null, ai_findings: 0, ai_error: null, ...over,
   }
@@ -35,6 +37,12 @@ describe('when a repo is done with review', () => {
     expect(isReviewDone(repo({ pr_state: 'merged', approval_required: false }))).toBe(true)
     expect(isReviewDone(repo({ approved: true }))).toBe(false)
   })
+
+  it('waits for open problems, which is not the same as a missing approval', () => {
+    const merged = repo({ pr_state: 'merged', approved: true, open_problems: 1 })
+    expect(isReviewDone(merged)).toBe(false)
+    expect(lacksApproval(merged)).toBe(false)
+  })
 })
 
 describe('reviewerText', () => {
@@ -43,6 +51,13 @@ describe('reviewerText', () => {
     expect(reviewerText(repo(asked))).toBe('Waiting for approval from Rita (secondary)')
     expect(reviewerText(repo({ ...asked, changes_requested: true }))).toBe('Rita (secondary) asked for changes')
     expect(reviewerText(repo({ ...asked, approved: true, approved_by: 'Rita' }))).toBe('Approved by Rita')
+  })
+
+  it('counts the approvals when two are needed', () => {
+    const two = { approvals_needed: 2, reviewer_name: 'Rita and Sam' }
+    expect(reviewerText(repo(two))).toBe('0 of 2 approvals · Waiting for approval from Rita and Sam')
+    expect(reviewerText(repo({ ...two, approvals_given: 2, approved: true, approved_by: 'Rita and Sam' })))
+      .toBe('Approved by Rita and Sam')
   })
 
   it('explains a missing reviewer, and stays quiet where none is needed', () => {
@@ -58,6 +73,11 @@ describe('wording', () => {
     expect(aiReviewText(repo({ ai_review: 'completed' }))).toBe('AI review found no problems')
     expect(aiReviewText(repo({ ai_review: 'failed', ai_error: 'no clone' }))).toBe('AI review failed: no clone')
     expect(aiReviewText(repo({}))).toBe('')
+  })
+
+  it('names a place in the code', () => {
+    expect(codePlace({ file: 'a.py', line: 3 })).toBe('a.py:3')
+    expect(codePlace({ file: 'a.py', line: null })).toBe('a.py')
   })
 
   it('leaves out outcomes that did not happen', () => {

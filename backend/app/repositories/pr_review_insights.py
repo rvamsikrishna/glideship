@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import Exists, exists, func, select
+from sqlalchemy import Exists, and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.pr_review_assignment import PRReviewAssignment
@@ -81,7 +81,13 @@ class PRReviewInsightsRepository:
                 PullRequest.approved_at.is_not(None),
                 func.coalesce(PRReviewAssignment.rounds, 1),
             )
-            .outerjoin(PRReviewAssignment, PRReviewAssignment.pull_request_id == PullRequest.id)
+            .outerjoin(
+                PRReviewAssignment,
+                and_(
+                    PRReviewAssignment.pull_request_id == PullRequest.id,
+                    PRReviewAssignment.place == 1,
+                ),
+            )
             .where(
                 PullRequest.org_id == self._org,
                 PullRequest.author_user_id == user_id,
@@ -128,7 +134,12 @@ class PRReviewInsightsRepository:
             )
         )
         if approver_id is not None:
-            stmt = stmt.where(PullRequest.approved_by_user_id == approver_id)
+            stmt = stmt.where(
+                or_(
+                    PullRequest.approved_by_user_id == approver_id,
+                    PullRequest.second_approved_by_user_id == approver_id,
+                )
+            )
         return list((await self._db.scalars(stmt)).all())
 
     async def categories(
@@ -172,8 +183,10 @@ class PRReviewInsightsRepository:
 
     async def approval_waits(self, since: datetime) -> Sequence[tuple[datetime, datetime]]:
         """``(opened, approved)`` of pull requests approved since then."""
-        stmt = select(PullRequest.created_at, PullRequest.approved_at).where(
-            PullRequest.org_id == self._org, PullRequest.approved_at >= since
+        # The last approval ends the wait. Postgres skips nulls here.
+        approved = func.greatest(PullRequest.approved_at, PullRequest.second_approved_at)
+        stmt = select(PullRequest.created_at, approved).where(
+            PullRequest.org_id == self._org, approved >= since
         )
         return [(row[0], row[1]) for row in (await self._db.execute(stmt)).all()]
 

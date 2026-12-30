@@ -718,6 +718,8 @@ export interface RepoInfo {
   uatBranch: string | null
   primaryReviewerId?: string | null
   secondaryReviewerId?: string | null
+  secondApproval?: boolean
+  riskPaths?: string[]
   hasUncommittedChanges: boolean
   setupStatus: 'merged' | 'not_setup'
   /** MCP setup-PR tracking. `setupBranchPushedAt` is the only signal
@@ -1052,6 +1054,7 @@ export type NotificationType =
   | 'board_due'
   | 'review_requested'
   | 'review_update'
+  | 'nightly_problems'
 
 /**
  * Structured payload attached to a race-invite notification.
@@ -1156,11 +1159,21 @@ export interface CodeReviewRepoStatus {
   total_comment_count: number
   /** Comments marked resolved via the ``pull_request_review_thread`` webhook. */
   resolved_comment_count: number
+  pull_request_id: string | null
+  /** Null until the change has been read. */
+  risk_level: 'low' | 'medium' | 'high' | null
+  risk_reason: string | null
+  /** Important AI findings neither fixed nor closed with a reason. */
+  open_problems: number
   /** Merging needs a reviewer's approval of the merged commit. */
   approval_required: boolean
+  /** Two for a high-risk change where the repo asks for it. */
+  approvals_needed: number
+  approvals_given: number
   approved: boolean
   approved_by: string | null
   changes_requested: boolean
+  /** Whoever still has to approve; two names joined for a high-risk change. */
   reviewer_name: string | null
   reviewer_slot: string | null
   reviewer_reason: string | null

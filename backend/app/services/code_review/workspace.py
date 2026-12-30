@@ -56,7 +56,7 @@ async def open_workspace(
     files = parse_diff(await read_diff(target.repo_path, base, head))
     if not files:
         raise ReviewError("The pull request has no changes to review")
-    checkout = await add_checkout(target, head)
+    checkout = await add_checkout(target.repo_path, str(target.number), head)
     try:
         await drop_agent_config(target.repo_path, checkout, base)
         folder = checkout / MATERIAL_DIR

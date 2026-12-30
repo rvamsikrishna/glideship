@@ -15,10 +15,11 @@
 """Data access for review findings."""
 
 import uuid
+from collections import defaultdict
 from collections.abc import Collection
 from datetime import UTC, datetime
 
-from sqlalchemy import func, or_, select, tuple_
+from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,6 +92,31 @@ class PRReviewFindingRepository(BaseRepository[PRReviewFinding]):
             )
         )
         return list((await self._db.scalars(stmt)).all())
+
+    async def holding(
+        self, pull_request_ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, list[PRReviewFinding]]:
+        """Important AI findings, by PR, neither fixed nor closed with a reason."""
+        if not pull_request_ids:
+            return {}
+        unexplained = and_(
+            PRReviewFinding.status == FindingStatus.DISMISSED.value,
+            PRReviewFinding.resolution_note.is_(None),
+        )
+        stmt = self._scoped(
+            select(PRReviewFinding)
+            .where(
+                PRReviewFinding.pull_request_id.in_(list(pull_request_ids)),
+                PRReviewFinding.source == FindingSource.AI.value,
+                PRReviewFinding.severity == FindingSeverity.IMPORTANT.value,
+                or_(PRReviewFinding.status == FindingStatus.OPEN.value, unexplained),
+            )
+            .order_by(PRReviewFinding.created_at)
+        )
+        found: dict[uuid.UUID, list[PRReviewFinding]] = defaultdict(list)
+        for finding in (await self._db.scalars(stmt)).all():
+            found[finding.pull_request_id].append(finding)
+        return dict(found)
 
     async def settle(self, ids: Collection[uuid.UUID], status: FindingStatus) -> None:
         """Set the status of findings that are still open."""

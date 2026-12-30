@@ -15,7 +15,7 @@
 """Data access for who reviews which pull request, and how busy they are."""
 
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Collection
 
 from sqlalchemy import func, select
@@ -38,22 +38,25 @@ class PRReviewAssignmentRepository(BaseRepository[PRReviewAssignment]):
         super().__init__(PRReviewAssignment, db, org_id=org_id)
         self._org = org_id
 
-    async def for_pr(self, pull_request_id: uuid.UUID) -> PRReviewAssignment | None:
-        """The PR's assignment, if someone was asked."""
-        return (await self.by_pr([pull_request_id])).get(pull_request_id)
+    async def for_pr(self, pull_request_id: uuid.UUID) -> list[PRReviewAssignment]:
+        """Who was asked to review the PR, the first reviewer first."""
+        return (await self.by_pr([pull_request_id])).get(pull_request_id, [])
 
     async def by_pr(
         self, pull_request_ids: Collection[uuid.UUID]
-    ) -> dict[uuid.UUID, PRReviewAssignment]:
-        """Assignments keyed by PR."""
+    ) -> dict[uuid.UUID, list[PRReviewAssignment]]:
+        """Assignments keyed by PR. One that nobody was asked about has no key."""
         if not pull_request_ids:
             return {}
         stmt = self._scoped(
-            select(PRReviewAssignment).where(
-                PRReviewAssignment.pull_request_id.in_(list(pull_request_ids))
-            )
+            select(PRReviewAssignment)
+            .where(PRReviewAssignment.pull_request_id.in_(list(pull_request_ids)))
+            .order_by(PRReviewAssignment.place)
         )
-        return {a.pull_request_id: a for a in (await self._db.scalars(stmt)).all()}
+        found: dict[uuid.UUID, list[PRReviewAssignment]] = defaultdict(list)
+        for assignment in (await self._db.scalars(stmt)).all():
+            found[assignment.pull_request_id].append(assignment)
+        return dict(found)
 
     async def active_members(self, user_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, User]:
         """Which of ``user_ids`` are active members of this org."""
@@ -145,6 +148,7 @@ class PRReviewAssignmentRepository(BaseRepository[PRReviewAssignment]):
         for model, column in (
             (PRReviewAssignment, PRReviewAssignment.reviewer_id),
             (PullRequest, PullRequest.approved_by_user_id),
+            (PullRequest, PullRequest.second_approved_by_user_id),
             (TrackedRepository, TrackedRepository.primary_reviewer_id),
             (TrackedRepository, TrackedRepository.secondary_reviewer_id),
         ):
@@ -162,5 +166,16 @@ class PRReviewAssignmentRepository(BaseRepository[PRReviewAssignment]):
                 TrackedRepository.primary_reviewer_id == TrackedRepository.secondary_reviewer_id,
             )
             .values(secondary_reviewer_id=None)
+        )
+        # Nor can one person approve twice.
+        await self._db.execute(
+            sql_update(PullRequest)
+            .where(
+                PullRequest.org_id == self._org,
+                PullRequest.approved_by_user_id == PullRequest.second_approved_by_user_id,
+            )
+            .values(
+                second_approved_by_user_id=None, second_approved_at=None, second_approved_sha=None
+            )
         )
         return moved

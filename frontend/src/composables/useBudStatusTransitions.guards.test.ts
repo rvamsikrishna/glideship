@@ -55,7 +55,7 @@ function at(status: BUDStatus, extra: Record<string, unknown> = {}) {
 }
 
 function prs(...states: string[]) {
-  store.fetchCodeReviewStatus.mockResolvedValue({ repos: states.map(pr_state => ({ pr_state })) })
+  store.fetchCodeReviewStatus.mockResolvedValue({ repos: states.map(pr_state => ({ pr_state, open_problems: 0 })) })
 }
 
 beforeEach(() => {

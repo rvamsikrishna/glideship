@@ -14,7 +14,7 @@
  * limitations under the License.
  -->
 
-<!-- Picks the primary and secondary reviewer of one repository. -->
+<!-- Picks the primary and secondary reviewer of one repository, and what needs a second approval. -->
 <template>
   <v-dialog :model-value="repo !== null" max-width="480" persistent @update:model-value="v => { if (!v) emit('close') }">
     <v-card v-if="repo" color="surface">
@@ -47,9 +47,34 @@
             class="mb-3"
             :disabled="saving || (slot.key === 'secondaryReviewerId' && !chosen.primaryReviewerId)"
           />
-          <p v-if="withoutGithub.length" class="text-caption text-warning">
+          <p v-if="withoutGithub.length" class="text-caption text-warning mb-3">
             {{ wordList(withoutGithub) }} can't be asked until they add their GitHub username to their profile.
           </p>
+          <v-switch
+            v-model="secondApproval"
+            label="Two approvals for high-risk pull requests"
+            color="primary"
+            density="compact"
+            hide-details
+            :disabled="saving || !chosen.primaryReviewerId"
+          />
+          <p class="text-caption text-medium-emphasis mb-4">
+            High risk is payments, sign-in and permissions, database changes, deleted data, secrets
+            and deployment, or when the AI review says so.
+          </p>
+          <v-combobox
+            v-model="riskPaths"
+            label="Also high risk"
+            placeholder="src/tax/"
+            variant="outlined"
+            density="compact"
+            multiple
+            chips
+            closable-chips
+            hint="Files or folders in this repository. Use * for any text. Press Enter after each."
+            persistent-hint
+            :disabled="saving"
+          />
         </template>
       </div>
 
@@ -85,13 +110,15 @@ import { wordList } from '@/utils/format'
 const props = defineProps<{ repo: RepoInfo | null }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 
-type SlotKey = keyof RepoReviewers
+type SlotKey = 'primaryReviewerId' | 'secondaryReviewerId'
 const SLOTS: { key: SlotKey; label: string }[] = [
   { key: 'primaryReviewerId', label: 'Primary reviewer' },
   { key: 'secondaryReviewerId', label: 'Secondary reviewer' },
 ]
 
-const chosen = reactive<RepoReviewers>({ primaryReviewerId: null, secondaryReviewerId: null })
+const chosen = reactive<Pick<RepoReviewers, SlotKey>>({ primaryReviewerId: null, secondaryReviewerId: null })
+const secondApproval = ref(false)
+const riskPaths = ref<string[]>([])
 const options = ref<ReviewerOption[]>([])
 const loading = ref(false)
 const saving = ref(false)
@@ -115,6 +142,8 @@ watch(() => props.repo, async (repo) => {
   if (!repo) return
   chosen.primaryReviewerId = repo.primaryReviewerId ?? null
   chosen.secondaryReviewerId = repo.secondaryReviewerId ?? null
+  secondApproval.value = repo.secondApproval ?? false
+  riskPaths.value = [...(repo.riskPaths ?? [])]
   error.value = ''
   loading.value = true
   try {
@@ -126,9 +155,11 @@ watch(() => props.repo, async (repo) => {
   }
 }, { immediate: true })
 
-// Without a primary there is nobody for the secondary to stand in for.
+// Without a primary there is nobody to stand in for, and nobody to approve twice.
 watch(() => chosen.primaryReviewerId, (primary) => {
-  if (!primary) chosen.secondaryReviewerId = null
+  if (primary) return
+  chosen.secondaryReviewerId = null
+  secondApproval.value = false
 })
 
 async function save(): Promise<void> {
@@ -139,6 +170,8 @@ async function save(): Promise<void> {
     await saveRepoReviewers(props.repo.id, {
       primaryReviewerId: chosen.primaryReviewerId ?? null,
       secondaryReviewerId: chosen.secondaryReviewerId ?? null,
+      secondApproval: secondApproval.value,
+      riskPaths: riskPaths.value.map(path => path.trim()).filter(Boolean),
     })
     emit('saved')
     emit('close')

@@ -14,7 +14,7 @@
  * limitations under the License.
  -->
 
-<!-- When a reviewer counts as busy, and how thorough the AI review is. -->
+<!-- When a reviewer counts as busy, how thorough the AI review is, and the nightly check. -->
 <template>
   <v-card class="pa-5 settings-card mt-4" color="surface">
     <div class="d-flex align-center ga-3 mb-1">
@@ -63,13 +63,18 @@
       </v-col>
     </v-row>
 
+    <template v-if="settings">
+      <v-divider class="my-4" />
+      <NightlyReviewFields v-model="settings.nightly" :people="people" :repos="repos" :disabled="!canManageRepos" />
+    </template>
+
     <div v-if="settings && canManageRepos" class="d-flex justify-end mt-3">
       <v-btn
         variant="outlined"
         prepend-icon="mdi-content-save-outline"
         data-test="save"
         :loading="saving"
-        :disabled="!limitOk || !dirty"
+        :disabled="!limitOk || !nightlyOk(settings.nightly) || !dirty"
         @click="save"
       >
         Save
@@ -84,10 +89,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import AppCallout from '@/components/common/AppCallout.vue'
+import NightlyReviewFields from '@/components/settings/code/NightlyReviewFields.vue'
 import { usePermissions } from '@/composables/usePermissions'
-import { fetchReviewSettings, saveReviewSettings } from '@/services/codeReviewApi'
-import type { CodeReviewSettings } from '@/types/codeReview'
+import { fetchReviewerOptions, fetchReviewSettings, saveReviewSettings } from '@/services/codeReviewApi'
+import { useSettingsStore } from '@/stores/settings'
+import type { CodeReviewSettings, ReviewerOption } from '@/types/codeReview'
 import { extractApiError } from '@/utils/errors'
+import { nightlyOk } from '@/utils/nightlyReview'
 
 // Same bounds as CodeReviewSettings in backend/app/schemas/code_review.py.
 const MIN = 1
@@ -99,8 +107,10 @@ const DEPTHS = [
 ]
 
 const { canManageRepos } = usePermissions()
+const settingsStore = useSettingsStore()
 const settings = ref<CodeReviewSettings | null>(null)
-const saved = ref<CodeReviewSettings | null>(null)
+const saved = ref('')
+const members = ref<ReviewerOption[]>([])
 const saving = ref(false)
 const savedSnackbar = ref(false)
 const error = ref('')
@@ -109,18 +119,21 @@ const limitOk = computed(() => {
   const limit = settings.value?.busyLimit
   return Number.isInteger(limit) && limit! >= MIN && limit! <= MAX
 })
-const dirty = computed(() =>
-  settings.value?.busyLimit !== saved.value?.busyLimit || settings.value?.depth !== saved.value?.depth,
+const dirty = computed(() => JSON.stringify(settings.value) !== saved.value)
+const people = computed(() => members.value.map(m => ({ title: m.name, value: m.id })))
+const repos = computed(() =>
+  settingsStore.repos.filter(r => r.status === 'active').map(r => ({ title: r.name, value: r.id })),
 )
 
 function show(value: CodeReviewSettings): void {
-  settings.value = { ...value }
-  saved.value = { ...value }
+  settings.value = { ...value, nightly: { ...value.nightly } }
+  saved.value = JSON.stringify(settings.value)
 }
 
 onMounted(async () => {
   try {
     show(await fetchReviewSettings())
+    if (canManageRepos.value) members.value = await fetchReviewerOptions()
   } catch (err) {
     error.value = extractApiError(err, "Couldn't load the code review settings")
   }

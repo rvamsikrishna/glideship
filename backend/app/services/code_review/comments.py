@@ -79,9 +79,25 @@ def split_inline(
     return inline, rest
 
 
-def summary(outcome: ReviewOutcome, in_summary: Sequence[Finding], still_open: int) -> str:
-    """The review's main comment. Always says something, also when all is well."""
+def summary(
+    outcome: ReviewOutcome,
+    in_summary: Sequence[Finding],
+    still_open: int,
+    risk: tuple[str, str | None] | None = None,
+) -> str:
+    """The review's main comment. Always says something, also when all is well.
+
+    ``risk`` is the change's level and why it has it.
+    """
     parts = ["### Automated review", _headline(outcome, still_open)]
+    if risk is not None:
+        level, why = risk
+        parts.append(f"**Risk: {level}.**" + (f" {safe_text(why)}." if why else ""))
+    if any(f.severity is FindingSeverity.IMPORTANT for f in outcome.findings):
+        parts.append(
+            "Each 🔴 problem has to be fixed before this goes to testing. If one isn't worth "
+            "fixing, reply with the reason and resolve the conversation."
+        )
     if outcome.stats.partial:
         names = ", ".join(outcome.stats.failed_reviewers)
         parts.append(f"⚠️ Part of this review did not run ({names}), so look closer there.")

@@ -47,6 +47,7 @@
     </template>
 
     <!-- Load on their own: reviews happen long before a first BUD closes. -->
+    <NightlyProblemsCard ref="nightlyProblems" />
     <TeamReviewsCard ref="teamReviews" />
     <ReviewProgressCard ref="reviewProgress" />
     <ReviewMissesCard ref="reviewMisses" @decided="refreshReviewNumbers" />
@@ -58,6 +59,7 @@ import { computed, onMounted, ref } from 'vue'
 import AppCallout from '@/components/common/AppCallout.vue'
 import AppPage from '@/components/common/AppPage.vue'
 import LearningsKpiRow from '@/components/learnings/LearningsKpiRow.vue'
+import NightlyProblemsCard from '@/components/learnings/NightlyProblemsCard.vue'
 import RepeatOffenderCard from '@/components/learnings/RepeatOffenderCard.vue'
 import ReviewMissesCard from '@/components/learnings/ReviewMissesCard.vue'
 import ReviewProgressCard from '@/components/learnings/ReviewProgressCard.vue'
@@ -74,6 +76,7 @@ onMounted(() => {
   void fetchOverview()
 })
 
+const nightlyProblems = ref<InstanceType<typeof NightlyProblemsCard> | null>(null)
 const teamReviews = ref<InstanceType<typeof TeamReviewsCard> | null>(null)
 const reviewProgress = ref<InstanceType<typeof ReviewProgressCard> | null>(null)
 const reviewMisses = ref<InstanceType<typeof ReviewMissesCard> | null>(null)
@@ -87,6 +90,7 @@ function refresh(): void {
   void fetchOverview(true)
   refreshReviewNumbers()
   void reviewMisses.value?.load()
+  void nightlyProblems.value?.load()
 }
 
 const overviewIsEmpty = computed(() => !loading.value && isEmpty(overview.value))

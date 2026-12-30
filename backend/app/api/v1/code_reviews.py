@@ -34,6 +34,7 @@ from app.schemas.code_review import (
     CodeReviewSettings,
     MissDecision,
     MissRead,
+    NightlyReviewSettings,
     PersonOption,
     PersonReviewProgressRead,
     RepoReviewersUpdate,
@@ -66,11 +67,29 @@ async def update_settings(
     db: AsyncSession = Depends(get_db),
 ) -> CodeReviewSettings:
     """Change the org's code review settings."""
+    await _check_nightly(db, current_user.org_id, body.nightly)
     org = await OrganizationRepository(db).get_for_user(current_user)
     org.config = {**(org.config or {}), "code_review": body.model_dump(mode="json")}
     flag_modified(org, "config")
     await db.flush()
     return body
+
+
+async def _check_nightly(
+    db: AsyncSession, org_id: uuid.UUID, nightly: NightlyReviewSettings
+) -> None:
+    """Refuse a nightly review whose findings would reach nobody."""
+    if not nightly.enabled:
+        return
+    people = set(nightly.recipient_ids)
+    if not people:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose who gets the nightly problems")
+    members = await PRReviewAssignmentRepository(db, org_id=org_id).active_members(people)
+    if people - members.keys():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Recipients must be active members")
+    repos = await TrackedRepoRepository(db, org_id=org_id).list_in_org_by_ids(nightly.repo_ids)
+    if set(nightly.repo_ids) - {repo.id for repo in repos}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Repository not found")
 
 
 @router.get("/reviewer-options", dependencies=[_CONFIGURE])
@@ -99,6 +118,8 @@ async def update_repo_reviewers(
     primary, secondary = body.primary_reviewer_id, body.secondary_reviewer_id
     if secondary is not None and primary is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose a primary reviewer first")
+    if body.second_approval and primary is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Two approvals need a primary reviewer")
     if primary is not None and primary == secondary:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose two different people")
     chosen = {user_id for user_id in (primary, secondary) if user_id is not None}
@@ -109,6 +130,8 @@ async def update_repo_reviewers(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Reviewers must be active members")
     repo.primary_reviewer_id = primary
     repo.secondary_reviewer_id = secondary
+    repo.second_approval = body.second_approval
+    repo.risk_paths = body.risk_paths
     await db.flush()
     return body
 

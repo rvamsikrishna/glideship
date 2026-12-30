@@ -135,6 +135,12 @@ from app.models.leave_type import LeaveType
 from app.models.leave_type_template import LeaveTypeTemplate
 from app.models.mcp_audit_log import MCPAuditLogEntry
 from app.models.minigame import MinigameScore, MinigameSession
+from app.models.nightly_review import (
+    NightlyProblem,
+    NightlyReviewRun,
+    NightlyRunStatus,
+    ProblemStatus,
+)
 from app.models.notification import Notification, NotificationType
 from app.models.office_location import OfficeLocation
 from app.models.organization import Organization
@@ -385,6 +391,10 @@ __all__ = [
     "RewardEvent",
     "RewardType",
     "PRReviewAssignment",
+    "NightlyProblem",
+    "NightlyReviewRun",
+    "NightlyRunStatus",
+    "ProblemStatus",
     "PRReviewFinding",
     "PRReviewMiss",
     "PRReviewRun",

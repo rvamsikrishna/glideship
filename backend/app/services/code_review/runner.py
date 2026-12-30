@@ -24,7 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.bud import BUDDocument
 from app.models.pr_review_finding import FindingSource, FindingStatus
 from app.models.pr_review_run import PRReviewRun, ReviewRunStatus
-from app.models.pull_request import PRReviewStatus, PullRequest
+from app.models.pull_request import PullRequest
+from app.models.tracked_repository import TrackedRepository
 from app.repositories.pr_review_finding import PRReviewFindingRepository
 from app.repositories.pr_review_run import PRReviewRunRepository
 from app.services.claude_errors import ClaudeErrorCode
@@ -32,7 +33,10 @@ from app.services.claude_runner import ClaudeRunnerConfig, ProgressCallback
 from app.services.code_review.agents import AgentPool
 from app.services.code_review.memory import load_memory
 from app.services.code_review.pipeline import ReviewBrief, run_review
+from app.services.code_review.pr_record import carry_over, follow_head, save_risk
 from app.services.code_review.publish import publish_review
+from app.services.code_review.risk import parse_ai_risk
+from app.services.code_review.risk_rules import assess
 from app.services.code_review.targets import ticket_text
 from app.services.code_review.types import (
     KnownFinding,
@@ -99,9 +103,13 @@ async def _review_one(
     # Reviews take minutes: never hold a transaction open across one.
     await db.commit()
     async with open_workspace(target, since=last.head_sha if last else None) as workspace:
-        await _follow_head(db, target, workspace.head_sha)
+        await follow_head(db, target, workspace.head_sha)
+        repo = await db.get(TrackedRepository, target.repo_id)
+        paths = repo.risk_paths if repo else ()
+        # Before the AI starts, so a review that fails still leaves a level.
+        await save_risk(db, target, workspace, assess(workspace.files, paths))
         if last is not None and last.diff_hash == workspace.diff_hash:
-            await _carry_over(db, target, last, workspace.head_sha)
+            await carry_over(db, target, last, workspace.head_sha)
             totals.unchanged += 1
             return
         run = _new_run(context, target, workspace, round_number=last.round + 1 if last else 1)
@@ -112,6 +120,8 @@ async def _review_one(
             job = await _brief(db, context, target, workspace, run.round)
             await db.commit()
             outcome = await run_review(pool, workspace, job)
+            if judged := parse_ai_risk(outcome.risk):
+                await save_risk(db, target, workspace, [judged])
             await publish_review(db, context.org_id, target, workspace, run, outcome)
         except Exception as exc:
             await db.rollback()
@@ -199,27 +209,6 @@ async def _known(
         for row in rows
         if row.status != FindingStatus.FIXED.value
     )
-
-
-async def _follow_head(db: AsyncSession, target: ReviewTarget, head_sha: str) -> None:
-    """Record the commit actually fetched; it can be newer than the last webhook."""
-    pr = await db.get(PullRequest, target.pull_request_id, populate_existing=True)
-    if pr is not None and pr.head_sha != head_sha:
-        pr.head_sha = head_sha
-        await db.commit()
-
-
-async def _carry_over(
-    db: AsyncSession, target: ReviewTarget, last: PRReviewRun, head_sha: str
-) -> None:
-    """The change is line for line what was reviewed: the review and approval still hold."""
-    pr = await db.get(PullRequest, target.pull_request_id, populate_existing=True)
-    if pr is not None and pr.approved_sha is not None and pr.approved_sha == last.head_sha:
-        pr.approved_sha = head_sha
-        pr.review_status = PRReviewStatus.APPROVED
-    last.head_sha = head_sha
-    await db.commit()
-    logger.info("code_review_unchanged", pr_number=target.number)
 
 
 async def _note_failure(

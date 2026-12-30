@@ -39,11 +39,15 @@ const STUBS = {
   'v-dialog': slotted('div'), 'v-card': slotted('div'), 'v-card-title': slotted('div'),
   'v-card-actions': slotted('div'), 'v-divider': true, 'v-icon': true, 'v-spacer': true,
   'v-avatar': true, 'v-snackbar': true, 'v-progress-circular': true, 'v-row': slotted('div'),
-  'v-col': slotted('div'), 'v-select': field, 'v-text-field': field, AppCallout: slotted('aside'),
+  'v-col': slotted('div'), 'v-select': field, 'v-text-field': field,
+  'v-switch': field, 'v-combobox': field, AppCallout: slotted('aside'),
   'v-btn': defineComponent({
     props: ['disabled'],
     setup: (props, { slots }) => () => h('button', { disabled: props.disabled }, slots.default?.()),
   }),
+}
+const NIGHTLY = {
+  enabled: false, startTime: '02:00', notifyTime: '09:00', recipientIds: [], repoIds: [], parts: 1,
 }
 const PEOPLE = [
   { id: 'a', name: 'Asha', hasGithub: true },
@@ -78,20 +82,35 @@ describe('RepoReviewersDialog', () => {
     await wrapper.get('[data-test=save]').trigger('click')
     await flushPromises()
     expect(put).toHaveBeenCalledWith('/v1/code-reviews/repos/r1/reviewers', {
-      primaryReviewerId: 'a', secondaryReviewerId: 'b',
+      primaryReviewerId: 'a', secondaryReviewerId: 'b', secondApproval: false, riskPaths: [],
     })
     expect(wrapper.emitted('saved')).toHaveLength(1)
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
-  it('clears the secondary along with the primary', async () => {
-    const { wrapper, fields } = await openDialog({ primaryReviewerId: 'a', secondaryReviewerId: 'b' })
+  it('saves the second approval and the extra high-risk paths', async () => {
+    put.mockResolvedValue({ data: {} })
+    const { wrapper, fields } = await openDialog({ primaryReviewerId: 'a', riskPaths: ['src/tax/'] })
+    fields[2]!.vm.$emit('update:modelValue', true)
+    fields[3]!.vm.$emit('update:modelValue', ['src/tax/', ' src/fees/ ', ' '])
+    await wrapper.get('[data-test=save]').trigger('click')
+    expect(put).toHaveBeenCalledWith(expect.any(String), {
+      primaryReviewerId: 'a', secondaryReviewerId: null, secondApproval: true, riskPaths: ['src/tax/', 'src/fees/'],
+    })
+  })
+
+  it('clears the secondary and the second approval along with the primary', async () => {
+    const { wrapper, fields } = await openDialog({
+      primaryReviewerId: 'a', secondaryReviewerId: 'b', secondApproval: true,
+    })
     fields[0]!.vm.$emit('update:modelValue', null)
     await flushPromises()
     expect(fields[1]!.props('modelValue')).toBeNull()
     expect(fields[1]!.props('disabled')).toBe(true)
     await wrapper.get('[data-test=save]').trigger('click')
-    expect(put).toHaveBeenCalledWith(expect.any(String), { primaryReviewerId: null, secondaryReviewerId: null })
+    expect(put).toHaveBeenCalledWith(expect.any(String), {
+      primaryReviewerId: null, secondaryReviewerId: null, secondApproval: false, riskPaths: [],
+    })
   })
 
   it('stays open with the reason when saving fails', async () => {
@@ -106,7 +125,9 @@ describe('RepoReviewersDialog', () => {
 
 describe('CodeReviewSettingsCard', () => {
   async function mountCard() {
-    get.mockResolvedValue({ data: { busyLimit: 3, depth: 'deep' } })
+    get.mockImplementation((url: string) => Promise.resolve({
+      data: url.endsWith('/settings') ? { busyLimit: 3, depth: 'deep', nightly: NIGHTLY } : PEOPLE,
+    }))
     const wrapper = mount(CodeReviewSettingsCard, { global: { stubs: STUBS } })
     await flushPromises()
     return wrapper
@@ -122,11 +143,29 @@ describe('CodeReviewSettingsCard', () => {
     expect(save.element.disabled).toBe(true)
     limit.vm.$emit('update:modelValue', 5)
     await flushPromises()
-    put.mockResolvedValue({ data: { busyLimit: 5, depth: 'deep' } })
+    put.mockResolvedValue({ data: { busyLimit: 5, depth: 'deep', nightly: NIGHTLY } })
     await save.trigger('click')
     await flushPromises()
-    expect(put).toHaveBeenCalledWith('/v1/code-reviews/settings', { busyLimit: 5, depth: 'deep' })
+    expect(put).toHaveBeenCalledWith('/v1/code-reviews/settings', { busyLimit: 5, depth: 'deep', nightly: NIGHTLY })
     expect(save.element.disabled).toBe(true)
+  })
+
+  it('needs someone to tell before the nightly check can be switched on', async () => {
+    const wrapper = await mountCard()
+    const save = wrapper.get<HTMLButtonElement>('[data-test=save]')
+    const labelled = (label: string) => wrapper.findAllComponents(field).find(f => f.props('label') === label)!
+    expect(labelled('Who decides on the problems')).toBeUndefined()
+    labelled('Nightly check of existing code').vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(save.element.disabled).toBe(true)
+    const people = labelled('Who decides on the problems')
+    expect(people.props('items')).toEqual([{ title: 'Asha', value: 'a' }, { title: 'Ben', value: 'b' }])
+    people.vm.$emit('update:modelValue', ['b'])
+    await flushPromises()
+    const nightly = { ...NIGHTLY, enabled: true, recipientIds: ['b'] }
+    put.mockResolvedValue({ data: { busyLimit: 3, depth: 'deep', nightly } })
+    await save.trigger('click')
+    expect(put).toHaveBeenCalledWith('/v1/code-reviews/settings', { busyLimit: 3, depth: 'deep', nightly })
   })
 
   it('is read-only without settings:edit', async () => {

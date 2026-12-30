@@ -14,17 +14,17 @@
 
 /** Wording for code review: where a pull request stands, and how long things took. */
 import type { CodeReviewRepoStatus } from '@/types'
-import type { ReviewCounts, ReviewTrend } from '@/types/codeReview'
+import type { ReviewCounts, ReviewTrend, RiskLevel } from '@/types/codeReview'
 import { plural } from '@/utils/format'
 
-/** Merged, and approved where the repository asks for it. */
+/** Merged, approved where the repository asks for it, and no important problem left open. */
 export function isReviewDone(repo: CodeReviewRepoStatus): boolean {
-  return repo.pr_state === 'merged' && (!repo.approval_required || repo.approved)
+  return repo.pr_state === 'merged' && !lacksApproval(repo) && repo.open_problems === 0
 }
 
 /** Merged, but without the approval that lets the BUD move on. */
 export function lacksApproval(repo: CodeReviewRepoStatus): boolean {
-  return repo.pr_state === 'merged' && !isReviewDone(repo)
+  return repo.pr_state === 'merged' && repo.approval_required && !repo.approved
 }
 
 export function aiReviewText(repo: CodeReviewRepoStatus): string {
@@ -40,6 +40,12 @@ export function aiReviewText(repo: CodeReviewRepoStatus): string {
 
 /** Who has to approve, and whether they did. Empty when the repository has no reviewers. */
 export function reviewerText(repo: CodeReviewRepoStatus): string {
+  const text = waitingText(repo)
+  if (repo.approvals_needed < 2 || repo.approved) return text
+  return [`${repo.approvals_given} of ${repo.approvals_needed} approvals`, text].filter(Boolean).join(' · ')
+}
+
+function waitingText(repo: CodeReviewRepoStatus): string {
   if (repo.approved) return repo.approved_by ? `Approved by ${repo.approved_by}` : 'Approved'
   if (repo.reviewer_name) {
     const name = `${repo.reviewer_name}${repo.reviewer_slot ? ` (${repo.reviewer_slot})` : ''}`
@@ -90,4 +96,19 @@ export const TREND: Record<ReviewTrend, { label: string; color: string }> = {
   steady: { label: 'Steady', color: 'info' },
   slipping: { label: 'Slipping', color: 'warning' },
   not_enough_data: { label: 'Not enough data yet', color: 'on-surface-variant' },
+}
+
+export const RISK: Record<RiskLevel, { label: string; color: string }> = {
+  low: { label: 'Low risk', color: 'success' },
+  medium: { label: 'Medium risk', color: 'info' },
+  high: { label: 'High risk', color: 'warning' },
+}
+
+/** Same bounds as Reason in backend/app/schemas/code_review.py. */
+export const REASON_MIN = 10
+export const REASON_MAX = 1000
+
+/** "app/refunds.py:12", or only the file when no line is known. */
+export function codePlace(problem: { file: string; line: number | null }): string {
+  return problem.line ? `${problem.file}:${problem.line}` : problem.file
 }

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""GitHub calls around a review: asking a person, and resolving threads."""
+"""GitHub calls around a review: asking a person, and answering and resolving threads."""
 
 from typing import Any
 
@@ -56,6 +56,11 @@ class GitHubReviewRequests:
         """Ask ``login`` to review the pull request."""
         url = f"{_API}/repos/{owner_repo}/pulls/{pr_number}/requested_reviewers"
         return await self._post(url, {"reviewers": [login]}, "request_reviewer") is not None
+
+    async def reply(self, owner_repo: str, pr_number: int, comment_id: int, body: str) -> bool:
+        """Answer in the conversation that ``comment_id`` started."""
+        url = f"{_API}/repos/{owner_repo}/pulls/{pr_number}/comments/{comment_id}/replies"
+        return await self._post(url, {"body": body}, "reply") is not None
 
     async def resolve_threads(self, owner_repo: str, pr_number: int, comment_ids: set[int]) -> int:
         """Resolve the open threads started by ``comment_ids``; returns how many were."""

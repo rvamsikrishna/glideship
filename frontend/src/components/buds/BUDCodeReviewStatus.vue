@@ -23,8 +23,10 @@ import {
   CODE_REVIEW_OVERRIDE_REASON_MAX,
 } from '@/types'
 import AppCallout from '@/components/common/AppCallout.vue'
+import BUDOpenProblems from '@/components/buds/BUDOpenProblems.vue'
+import BUDReviewRisk from '@/components/buds/BUDReviewRisk.vue'
 import { aiReviewText, isReviewDone, lacksApproval, reviewerText } from '@/utils/codeReview'
-import { wordList } from '@/utils/format'
+import { plural, wordList } from '@/utils/format'
 
 const props = defineProps<{
   budId: string
@@ -96,6 +98,7 @@ const reasonIsValid = computed(() => {
 })
 
 const reviewDone = computed(() => repos.value.length > 0 && repos.value.every(isReviewDone))
+const openProblems = computed(() => repos.value.reduce((sum, r) => sum + r.open_problems, 0))
 const mergedUnapproved = computed(() => repos.value.filter(lacksApproval).map(r => r.repo_name))
 
 async function loadStatus(): Promise<void> {
@@ -130,6 +133,12 @@ async function startReview(): Promise<void> {
   } else {
     startReviewError.value = budStore.error || 'Failed to start code review'
   }
+}
+
+/** A decision here can be the last thing the BUD waited for. */
+async function onDecision(): Promise<void> {
+  await loadStatus()
+  if (reviewDone.value) emit('transitioned')
 }
 
 onMounted(loadStatus)
@@ -187,6 +196,7 @@ function isAwaitingMerge(repo: CodeReviewRepoStatus): boolean {
   return (
     repo.pr_state === 'open' &&
     (!repo.approval_required || repo.approved) &&
+    repo.open_problems === 0 &&
     repo.total_comment_count > 0 &&
     repo.comment_count === 0
   )
@@ -194,7 +204,7 @@ function isAwaitingMerge(repo: CodeReviewRepoStatus): boolean {
 
 function stateColor(repo: CodeReviewRepoStatus): string {
   if (isAwaitingMerge(repo)) return 'success'
-  if (lacksApproval(repo)) return 'warning'
+  if (lacksApproval(repo) || (repo.pr_state === 'merged' && repo.open_problems)) return 'warning'
   switch (repo.pr_state) {
     case 'merged': return 'success'
     case 'open': return 'info'
@@ -294,13 +304,14 @@ function commentBadgeTooltip(repo: CodeReviewRepoStatus): string {
         All PRs reviewed and merged. This BUD will auto-advance to QA shortly.
       </template>
       <template v-else-if="mergedUnapproved.length">
-        {{ wordList(mergedUnapproved) }} was merged without its reviewer's approval, which this
-        BUD needs before QA. Ask for the approval on GitHub, or use
+        {{ wordList(mergedUnapproved) }} was merged without all the approvals this BUD needs
+        before QA. Ask for them on GitHub, or use
         <strong>Override to QA</strong> with a reason.
       </template>
       <template v-else>
         The AI reviews each PR first, then a reviewer is asked on GitHub. Each PR has to be
-        approved, where its repo has reviewers, and merged to progress to QA. Or use <strong>Override to QA</strong> with a reason if merges don't apply
+        approved, where its repo has reviewers, and merged, with every important problem fixed or closed
+        with a reason, to progress to QA. Or use <strong>Override to QA</strong> with a reason if merges don't apply
         (docs-only changes, manual merges, etc.).
       </template>
     </div>
@@ -403,6 +414,9 @@ function commentBadgeTooltip(repo: CodeReviewRepoStatus): string {
           >
             {{ reviewerText(repo) }}
           </div>
+          <div v-if="repo.open_problems" class="text-caption text-warning">
+            {{ plural(repo.open_problems, 'important problem') }} still open
+          </div>
 
           <template #append>
             <v-chip
@@ -429,6 +443,9 @@ function commentBadgeTooltip(repo: CodeReviewRepoStatus): string {
       </v-list>
     </v-card>
 
+    <BUDOpenProblems :bud-id="budId" :count="openProblems" @changed="onDecision" />
+    <BUDReviewRisk :repos="repos" @changed="onDecision" />
+
     <v-progress-linear v-if="loading" indeterminate color="primary" class="mt-2" />
 
     <!-- Override dialog -->
@@ -437,7 +454,7 @@ function commentBadgeTooltip(repo: CodeReviewRepoStatus): string {
         <v-card-title class="text-h6 pb-1">Override code review</v-card-title>
         <v-card-text class="pb-2">
           <p class="text-body-2 text-medium-emphasis mb-3">
-            This will skip the approval and PR-merge requirements and move the BUD straight to QA.
+            This will skip the approvals, open problems and PR merges and move the BUD straight to QA.
             The reason will be recorded in the timeline for audit.
           </p>
           <v-textarea

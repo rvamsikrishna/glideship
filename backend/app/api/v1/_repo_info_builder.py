@@ -116,6 +116,8 @@ def build_repo_info(
         "secondaryReviewerId": (
             str(repo.secondary_reviewer_id) if repo.secondary_reviewer_id else None
         ),
+        "secondApproval": bool(repo.second_approval),
+        "riskPaths": repo.risk_paths or [],
     }
 
     # The list endpoint signals "I want the full chip set" by passing
